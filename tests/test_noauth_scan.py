@@ -175,13 +175,13 @@ def test_cancellation_propagates(monkeypatch, tmp_path):
 
 
 def test_noauth_registered_optin_last():
-    from runner.stage_registry import STAGE_IDS, OPT_IN_STAGES
+    from runner.stage_registry import OPT_IN_STAGES, STAGE_IDS
     assert "noauth" in STAGE_IDS and STAGE_IDS[-1] == "noauth"
     assert "noauth" in OPT_IN_STAGES
 
 
 def test_noauth_planned_only_when_opted_in():
-    from runner.cli import build_parser, PLANNED_STAGES
+    from runner.cli import PLANNED_STAGES, build_parser
     args = build_parser().parse_args(["x.com", "--noauth"])
     assert "noauth" in PLANNED_STAGES(args, skip=set())
     args2 = build_parser().parse_args(["x.com"])
