@@ -118,7 +118,14 @@ func ClassifyTarget(s string) (kind, value string, err error) {
 // NewRunDir creates root/target/YYYYMMDD-HHMMSS (suffix -2, -3, ... if taken).
 // The leaf is made with os.Mkdir so a race fails loudly instead of sharing a dir.
 func NewRunDir(root, target string, now time.Time) (string, error) {
-	parent := filepath.Join(root, target)
+	leaf := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+			return r
+		}
+		return '-'
+	}, target)
+	parent := filepath.Join(root, leaf)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return "", err
 	}

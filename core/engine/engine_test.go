@@ -419,3 +419,18 @@ func TestControlConcurrentWritesKeepBoth(t *testing.T) {
 		}
 	}
 }
+
+func TestNewRunDirSanitizesCIDRTarget(t *testing.T) {
+	root := t.TempDir()
+	dir, err := NewRunDir(root, "10.0.0.0/24", time.Date(2026, 11, 30, 1, 2, 3, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// single sanitized leaf under root, not nested under "24"
+	if filepath.Dir(filepath.Dir(dir)) != root {
+		t.Fatalf("nested run dir: %s", dir)
+	}
+	if strings.Contains(dir, "/24/") || filepath.Base(filepath.Dir(dir)) != "10.0.0.0-24" {
+		t.Fatalf("unsanitized leaf: %s", dir)
+	}
+}
