@@ -162,8 +162,8 @@ func newLaunch(cfg Config) *launchModel {
 }
 
 func validTarget(s string) error {
-	if _, err := engine.NormalizeTarget(s); err != nil {
-		return errors.New("not a valid domain")
+	if _, _, err := engine.ClassifyTarget(s); err != nil {
+		return errors.New("not a valid domain, IP or CIDR")
 	}
 	return nil
 }
@@ -243,9 +243,9 @@ func (l *launchModel) rebuild() tea.Cmd {
 // options turns the form values into engine options. The target is always the
 // normalized value, never the raw input.
 func (l *launchModel) options() (engine.Options, error) {
-	t, err := engine.NormalizeTarget(l.target)
+	_, t, err := engine.ClassifyTarget(l.target)
 	if err != nil {
-		return engine.Options{}, errors.New("not a valid domain")
+		return engine.Options{}, errors.New("not a valid domain, IP or CIDR")
 	}
 	o := engine.Options{Target: t}
 	if strings.TrimSpace(l.proxy) != "" {

@@ -501,3 +501,18 @@ sleep 10
 		t.Errorf("proxy in argv: %q", argv)
 	}
 }
+
+func TestLaunchForwardsCIDRTarget(t *testing.T) {
+	l := newLaunch(Config{})
+	l.target = "10.0.0.0/24"
+	if err := validTarget("10.0.0.0/24"); err != nil {
+		t.Fatalf("CIDR rejected: %v", err)
+	}
+	o, err := l.options()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.Target != "10.0.0.0/24" {
+		t.Fatalf("Target = %q, want the CIDR unchanged", o.Target)
+	}
+}
