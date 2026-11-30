@@ -103,10 +103,7 @@ from the Runs screen. Essential keys:
 | `s` | skip the current stage · `c` cancel the run |
 | `q` / `esc` | detach (run keeps going) · `ctrl+c` quit |
 
-<details>
-<summary>Full key reference & screen notes</summary>
-
-<br>
+### Full key reference & screen notes
 
 The outputs root defaults to `$BOUNTY_OUTPUTS` or `~/tools/bounty-run/outputs`.
 If you cloned elsewhere, point the TUI at your CLI output so runs show up:
@@ -142,8 +139,6 @@ You can also run the binary directly: `bin/bounty-tui`,
 `BOUNTY_RUN=/path/to/engine bin/bounty-tui`. If the binary is missing, run
 `make tui`.
 
-</details>
-
 ## 🖥️ Desktop app
 
 Prefer a point-and-click launcher? **Bounty Runner Desktop** is a standalone
@@ -159,10 +154,15 @@ others — normalizes their output into one deduplicated, severity-ordered
 report, and records findings in a local SQLite tracker. Missing tools are
 skipped with a warning, so you can install only what you need.
 
-<details>
-<summary><b>The 21 stages, in order</b></summary>
+<div align="center">
 
-<br>
+![Bounty Runner pipeline](docs/pipeline.png)
+
+<sub>Green = default-on · dashed red = opt-in · an IP/CIDR seed skips the recon stages and sweeps the expanded hosts directly.</sub>
+
+</div>
+
+### The 21 stages, in order
 
 Stages marked opt-in only run when their flag is set. These ids are also the
 `--skip` tokens.
@@ -195,8 +195,6 @@ triage-first `summary.html`.
 
 For the full offline range-feed and ASN / WHOIS grading behind origin-IP
 confirmation, see [PLAYBOOK.md](PLAYBOOK.md).
-
-</details>
 
 ## CLI
 

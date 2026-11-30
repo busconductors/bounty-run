@@ -1,8 +1,8 @@
 %%{init: {"theme": "base", "flowchart": {"curve": "basis", "nodeSpacing": 28, "rankSpacing": 46, "padding": 14}, "themeVariables": {"background": "#0d1117", "primaryColor": "#161b22", "primaryTextColor": "#e6edf3", "primaryBorderColor": "#30363d", "lineColor": "#8b949e", "secondaryColor": "#161b22", "tertiaryColor": "#0d1117", "clusterBkg": "#10151c", "clusterBorder": "#30363d", "titleColor": "#f85149", "edgeLabelBackground": "#21262d", "fontFamily": "Liberation Sans, Helvetica, Arial, sans-serif", "fontSize": "15px"}}}%%
 graph LR
-  T(["BOUNTY RUNNER<br/>target domain"])
+  T(["BOUNTY RUNNER<br/>target: domain · IP · CIDR"])
 
-  subgraph RECON["1 . RECON"]
+  subgraph RECON["1 . RECON  (domain seed)"]
     direction TB
     S1["01 subs<br/>subfinder<br/>(+ amass --amass)"]
     S2["02 panel<br/>panel-style subdomains"]
@@ -39,7 +39,8 @@ graph LR
     S18["18 cors<br/>6-origin probe"]
     S19["19 tech<br/>whatweb"]
     S20["20 headi<br/>header injection"]
-    S17 --> S18 --> S19 --> S20
+    S21["21 noauth<br/>unauth interface probe"]
+    S17 --> S18 --> S19 --> S20 --> S21
   end
 
   subgraph OUT["5 . REPORT + TRACK"]
@@ -59,6 +60,7 @@ graph LR
   end
 
   T --> RECON
+  T -. "IP / CIDR seed<br/>expand hosts · skip subs/cf/origin/dork" .-> EDGE
   RECON -->|live hosts + origin IPs| EDGE
   EDGE --> VULN
   VULN --> WEB
@@ -69,6 +71,6 @@ graph LR
   classDef brand fill:#f85149,stroke:#f85149,color:#0d1117,font-weight:bold
   classDef out fill:#161b22,stroke:#f85149,stroke-width:2px,color:#e6edf3
   class S1,S2,S3,S4,S5,S7,S8,S11,S12,S13,S14,S15,S17,S18,S19,K1 on
-  class S6,S9,S10,S16,S20,K2 opt
+  class S6,S9,S10,S16,S20,S21,K2 opt
   class T brand
   class R,DB,H out
