@@ -56,5 +56,6 @@ low      | header:missing-hsts | https://a.com/
 info     | tech:nginx          | https://a.com/
 [+] 9 unique finding(s) -> <OUT>/FINDINGS.md
 [+] results -> <OUT>
+[+]   target IP: unresolved
 [+]   subdomains 3 | live 2 | findings 9 | content 2
 [+] done.

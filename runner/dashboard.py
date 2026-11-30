@@ -920,6 +920,7 @@ def _appendix_raw_panels(origins, content, cloudflare) -> str:
 
 def write_run_summary(outdir, target, findings, content, origins, *,
                       run_time, subdomains, live_hosts, cloudflare,
+                      target_ip=None,
                       meta=None, stages=None, metrics=None, out_of_scope=None,
                       provenance=None, evidence_index=None, narrative=None,
                       client=None, engagement=None, prepared_by=None,
@@ -960,7 +961,8 @@ def write_run_summary(outdir, target, findings, content, origins, *,
     body = (
         engagement_report.render_cover(
             target, client=client, engagement=engagement,
-            prepared_by=prepared_by, team=team, run_time=run_time)
+            prepared_by=prepared_by, team=team, run_time=run_time,
+            target_ip=target_ip)
         + engagement_report.render_exec_summary(sev_counts, headline)
         + engagement_report.render_scope_methodology(
             target, stage_names, out_of_scope,

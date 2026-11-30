@@ -32,6 +32,19 @@ def test_cover_degrades_without_optional_fields():
     assert "None" not in html and "t.example" in html
 
 
+def test_cover_shows_resolved_target_ip():
+    html = er.render_cover("app.acme.com", client="Acme", engagement="Ext",
+                           prepared_by="me", team=None, run_time="2026-11-24",
+                           target_ip="203.0.113.9")
+    assert "Target IP" in html and "203.0.113.9" in html
+
+
+def test_cover_shows_unresolved_when_no_ip():
+    html = er.render_cover("app.acme.com", target_ip=None)
+    assert "Target IP" in html and "unresolved" in html
+    assert "None" not in html
+
+
 def test_repro_wraps():
     css = er.ENGAGEMENT_STYLESHEET
     m = re.search(r"\.repro\{[^}]*\}", css)

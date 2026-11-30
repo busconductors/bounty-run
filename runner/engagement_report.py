@@ -134,13 +134,14 @@ def _sev(value):
     return s if s in _SEVERITIES else "info"
 
 
-def render_cover(target, *, client=None, engagement=None, prepared_by=None, team=None, run_time=None):
+def render_cover(target, *, client=None, engagement=None, prepared_by=None, team=None, run_time=None, target_ip=None):
     team_name = (team or "").strip() or "STRASSER"
     title = (engagement or "").strip() or "Engagement Report"
     facts = []
     if client:
         facts.append(("Client", esc(client)))
     facts.append(("Scope", esc(target)))
+    facts.append(("Target IP", esc(target_ip or "unresolved")))
     if run_time:
         facts.append(("Window", esc(run_time)))
     prep = " \u00b7 ".join(esc(x) for x in (prepared_by, team_name) if x)

@@ -233,6 +233,8 @@ def write_summary(outdir: Path, target: str, subs: list[str], rows: list[dict], 
     lines = [
         f"# Bounty Runner — {target}",
         "",
+        f"**Target IP: `{cf.get('ip') or 'unresolved'}`**",
+        "",
         f"- Run time: {time.strftime('%Y-%m-%d %H:%M:%S')}",
         f"- Subdomains: {len(subs)}",
         f"- Live hosts: {len(live)}",
@@ -656,6 +658,7 @@ def _finish(args, target: str, outdir: Path, skip: set[str], st: RunState) -> in
                     for it in scope.log().items()]
     dashboard.write_run_summary(outdir, target, findings, content, origins,
                                 run_time=time.strftime('%Y-%m-%d %H:%M:%S'),
+                                target_ip=cf.get("ip"),
                                 subdomains=len(subs),
                                 live_hosts=len([r for r in rows if r['status']]),
                                 cloudflare=cf['cloudflare'],
@@ -685,6 +688,7 @@ def _finish(args, target: str, outdir: Path, skip: set[str], st: RunState) -> in
             utils.warn("no origin candidates surfaced — try crt.sh history + Shodan next")
 
     utils.log(f"results -> {outdir}")
+    utils.log(f"  target IP: {cf.get('ip') or 'unresolved'}")
     utils.log(f"  subdomains {len(subs)} | live {len([r for r in rows if r['status']])} "
               f"| findings {n_findings} | content {len(content)}")
     utils.log("done.")
