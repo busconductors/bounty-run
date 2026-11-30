@@ -3,7 +3,7 @@
 Flow:
   1. Collect hosts: live hostnames plus `target` (prepended if absent),
      normalised, invalid hostnames dropped, SSRF-guarded with
-     `_is_global(_resolve(h))`, capped at `max_hosts`.
+     `_host_allowed(_resolve(h))`, capped at `max_hosts`.
   2. Per host, in a ThreadPoolExecutor, run the sslyze *CLI* as a bounded
      subprocess via `utils.run(..., timeout=timeout)`:
        sslyze --quiet --json_out=<outdir>/sslyze/<host>.json --certinfo
@@ -42,7 +42,7 @@ from pathlib import Path
 
 from runner import events, utils
 from runner import proxy as proxymod
-from runner.stages import _is_global, _resolve
+from runner.stages import _host_allowed, _resolve
 
 PORT = 443
 EXPIRY_WARN_DAYS = 30
@@ -237,7 +237,7 @@ def _collect_hosts(target: str, hosts: list[str], max_hosts: int) -> list[str]:
         h = _norm_host(h)
         if h and h not in ordered and _HOST_RE.match(h):
             ordered.append(h)
-    routable = [h for h in ordered if _is_global(_resolve(h))]
+    routable = [h for h in ordered if _host_allowed(_resolve(h))]
     return routable[:max(0, max_hosts)]
 
 

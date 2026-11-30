@@ -58,7 +58,7 @@ class TestCandidateIPs(unittest.TestCase):
             return not ip.startswith(("10.", "192.168."))
 
         with mock.patch.object(nmap_scan, "_resolve", side_effect=fake_resolve), \
-             mock.patch.object(nmap_scan, "_is_global", side_effect=fake_global):
+             mock.patch.object(nmap_scan, "_host_allowed", side_effect=fake_global):
             ips = nmap_scan._candidate_ips("example.com", rows, origins)
 
         # 93.184.216.34 appears once (dedupe), private 10.0.0.5 dropped.
@@ -67,7 +67,7 @@ class TestCandidateIPs(unittest.TestCase):
     def test_cap_at_32(self):
         rows = [{"host": f"h{i}", "status": 200} for i in range(40)]
         with mock.patch.object(nmap_scan, "_resolve", side_effect=lambda h: f"8.8.{h[1:]}.1"), \
-             mock.patch.object(nmap_scan, "_is_global", return_value=True):
+             mock.patch.object(nmap_scan, "_host_allowed", return_value=True):
             ips = nmap_scan._candidate_ips("example.com", rows, None)
         self.assertEqual(len(ips), 32)
 
@@ -120,7 +120,7 @@ class TestNmapScan(unittest.TestCase):
 
             with mock.patch.object(nmap_scan.utils, "have", return_value=True), \
                  mock.patch.object(nmap_scan, "_resolve", return_value="93.184.216.34"), \
-                 mock.patch.object(nmap_scan, "_is_global", return_value=True), \
+                 mock.patch.object(nmap_scan, "_host_allowed", return_value=True), \
                  mock.patch.object(nmap_scan.utils, "log"), \
                  mock.patch.object(nmap_scan.utils, "warn"), \
                  mock.patch.object(nmap_scan.utils, "run", side_effect=fake_run):
@@ -142,7 +142,7 @@ class TestNmapScan(unittest.TestCase):
 
             with mock.patch.object(nmap_scan.utils, "have", return_value=True), \
                  mock.patch.object(nmap_scan, "_resolve", return_value="93.184.216.34"), \
-                 mock.patch.object(nmap_scan, "_is_global", return_value=True), \
+                 mock.patch.object(nmap_scan, "_host_allowed", return_value=True), \
                  mock.patch.object(nmap_scan.utils, "log"), \
                  mock.patch.object(nmap_scan.utils, "warn"), \
                  mock.patch.object(nmap_scan.utils, "run", side_effect=fake_run):
@@ -165,7 +165,7 @@ class TestNmapScan(unittest.TestCase):
 
             with mock.patch.object(nmap_scan.utils, "have", return_value=True), \
                  mock.patch.object(nmap_scan, "_resolve", return_value="93.184.216.34"), \
-                 mock.patch.object(nmap_scan, "_is_global", return_value=True), \
+                 mock.patch.object(nmap_scan, "_host_allowed", return_value=True), \
                  mock.patch.object(nmap_scan.utils, "log"), \
                  mock.patch.object(nmap_scan.utils, "warn"), \
                  mock.patch.object(nmap_scan.utils, "run", side_effect=fake_run):
@@ -197,7 +197,7 @@ class TestNmapScan(unittest.TestCase):
 
             with mock.patch.object(nmap_scan.utils, "have", return_value=True), \
                  mock.patch.object(nmap_scan, "_resolve", return_value="93.184.216.34"), \
-                 mock.patch.object(nmap_scan, "_is_global", return_value=True), \
+                 mock.patch.object(nmap_scan, "_host_allowed", return_value=True), \
                  mock.patch.object(nmap_scan.utils, "log"), \
                  mock.patch.object(nmap_scan.utils, "warn"), \
                  mock.patch.object(nmap_scan.utils, "run", side_effect=fake_run):
@@ -235,7 +235,7 @@ class TestNmapScan(unittest.TestCase):
 
             with mock.patch.object(nmap_scan.utils, "have", return_value=True), \
                  mock.patch.object(nmap_scan, "_resolve", return_value="93.184.216.34"), \
-                 mock.patch.object(nmap_scan, "_is_global", return_value=True), \
+                 mock.patch.object(nmap_scan, "_host_allowed", return_value=True), \
                  mock.patch.object(nmap_scan.utils, "log"), \
                  mock.patch.object(nmap_scan.utils, "warn"), \
                  mock.patch.object(nmap_scan.utils, "run", side_effect=fake_run):

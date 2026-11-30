@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from runner import events, evidence, paths, utils
-from runner.stages import _is_global, _resolve
+from runner.stages import _host_allowed, _resolve
 
 try:
     import requests  # noqa: F401 - availability probe for HAVE_REQUESTS
@@ -50,7 +50,7 @@ def _live_hosts(outdir: Path, target: str, hosts: list[str] | None) -> list[str]
     else:
         live_path = Path(outdir) / "live_hosts.txt"
         src = _read_live_hosts(live_path) if live_path.exists() else [target]
-    return [h for h in src if _is_global(_resolve(h))]
+    return [h for h in src if _host_allowed(_resolve(h))]
 
 
 def security_headers_scan(target: str, outdir: Path, hosts: list[str] | None = None,

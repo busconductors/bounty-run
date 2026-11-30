@@ -40,7 +40,7 @@ class TestHeadIScan(unittest.TestCase):
     def test_scan_happy_path(self):
         rows = [{"host": "example.com", "status": 200}]
         with mock.patch.object(headi_scan, "_resolve_binary", return_value="/usr/bin/headi"), \
-             mock.patch.object(headi_scan, "_is_global", return_value=True), \
+             mock.patch.object(headi_scan, "_host_allowed", return_value=True), \
              mock.patch.object(headi_scan, "_resolve", return_value="93.184.216.34"), \
              mock.patch.object(headi_scan.utils, "log"), \
              mock.patch.object(headi_scan.utils, "warn"), \

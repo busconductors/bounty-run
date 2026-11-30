@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 
 from runner import events, scope, utils
 from runner import proxy as proxymod
-from runner.stages import _is_global, _resolve
+from runner.stages import _host_allowed, _resolve
 
 # Path substrings that mark a URL as API-like.
 API_KEYWORDS = ("/api/", "/graphql", "/v1/", "/v2/", "/rest/", "/ajax/",
@@ -61,7 +61,7 @@ def _live_hosts(outdir: Path, target: str, hosts: list[str] | None,
         if h in seen:
             continue
         seen.add(h)
-        if _is_global(_resolve(h)):
+        if _host_allowed(_resolve(h)):
             live.append(h)
     return live[:max_hosts]
 

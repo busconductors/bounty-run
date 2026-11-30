@@ -46,7 +46,7 @@ class TestScan(unittest.TestCase):
 
         with mock.patch.object(tech_scan.utils, "have", return_value=True), \
              mock.patch.object(tech_scan, "_resolve", return_value="93.184.216.34"), \
-             mock.patch.object(tech_scan, "_is_global", return_value=True), \
+             mock.patch.object(tech_scan, "_host_allowed", return_value=True), \
              mock.patch.object(tech_scan.utils, "log"), \
              mock.patch.object(tech_scan.utils, "warn"), \
              mock.patch.object(tech_scan.utils, "run", side_effect=fake_run):
@@ -96,7 +96,7 @@ class TestGuards(unittest.TestCase):
     def test_no_hosts_returns_empty(self):
         with mock.patch.object(tech_scan.utils, "have", return_value=True), \
              mock.patch.object(tech_scan, "_resolve", return_value="10.0.0.1"), \
-             mock.patch.object(tech_scan, "_is_global", return_value=False), \
+             mock.patch.object(tech_scan, "_host_allowed", return_value=False), \
              mock.patch.object(tech_scan.utils, "warn"), \
              mock.patch.object(tech_scan.utils, "log"):
             self.assertEqual(

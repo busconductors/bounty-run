@@ -6,7 +6,7 @@ from pathlib import Path
 
 from runner import paths, utils
 from runner import proxy as proxymod
-from runner.stages import _is_global, _resolve
+from runner.stages import _host_allowed, _resolve
 
 # Each line: [+-] [url] [Header: payload] [Code: N] [Size: N]
 HEADI_RE = re.compile(
@@ -68,7 +68,7 @@ def headi_scan(target: str, outdir: Path, rows: list[dict] | None = None,
         utils.warn("headi binary not found (set HEADI_BIN) — skipping header-injection scan")
         return []
 
-    hosts = [h for h in _hosts_from_rows(rows, outdir, target) if _is_global(_resolve(h))]
+    hosts = [h for h in _hosts_from_rows(rows, outdir, target) if _host_allowed(_resolve(h))]
     if not hosts:
         utils.warn("no routable hosts — skipping header-injection scan")
         return []

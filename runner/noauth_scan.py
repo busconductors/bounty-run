@@ -27,7 +27,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from runner import events, httpclient, utils
-from runner.stages import _is_global, _resolve
+from runner.stages import _host_allowed, _resolve
 
 COMMON_WEB_PORTS = [
     80, 443, 8080, 8443, 8888, 9090, 3000, 5000,
@@ -444,7 +444,7 @@ def _candidate_hosts(target, hosts, max_hosts):
         if not h or h in seen:
             continue
         seen.add(h)
-        if not _is_global(_resolve(h)):
+        if not _host_allowed(_resolve(h)):
             continue
         out.append(h)
         if len(out) >= max_hosts:

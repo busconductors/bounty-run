@@ -45,7 +45,7 @@ class TestScan(unittest.TestCase):
         is_global = is_global or (lambda ip: True)
         with mock.patch.object(waf_scan.utils, "have", return_value=have), \
              mock.patch.object(waf_scan, "_resolve", side_effect=lambda h: h), \
-             mock.patch.object(waf_scan, "_is_global", side_effect=is_global), \
+             mock.patch.object(waf_scan, "_host_allowed", side_effect=is_global), \
              mock.patch.object(waf_scan.utils, "log"), \
              mock.patch.object(waf_scan.utils, "warn") as warn, \
              mock.patch.object(waf_scan.utils, "run",

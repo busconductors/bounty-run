@@ -22,7 +22,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from runner import events, utils
-from runner.stages import _is_global, _resolve
+from runner.stages import _host_allowed, _resolve
 
 # Ports whose exposure is worth a bump to low severity; everything else is info.
 SENSITIVE_PORTS = {21, 22, 23, 25, 111, 139, 445, 1433, 2049, 3306, 5432, 5900,
@@ -39,7 +39,7 @@ def _candidate_ips(target: str, rows: list[dict] | None,
     seen: set[str] = set()
 
     def add(ip: str) -> None:
-        if ip and ip not in seen and _is_global(ip):
+        if ip and ip not in seen and _host_allowed(ip):
             seen.add(ip)
             ips.append(ip)
 

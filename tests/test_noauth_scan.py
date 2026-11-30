@@ -77,7 +77,7 @@ def _r(status, body="", final=None, headers=None):
 
 
 def _patch_scope(monkeypatch):
-    monkeypatch.setattr(noauth_scan, "_is_global", lambda ip: True)
+    monkeypatch.setattr(noauth_scan, "_host_allowed", lambda ip: True)
     monkeypatch.setattr(noauth_scan, "_resolve", lambda h: "8.8.8.8")
 
 

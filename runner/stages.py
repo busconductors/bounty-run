@@ -144,7 +144,7 @@ def _probe_host(sub: str, timeout: int) -> dict:
     # SSRF guard: only probe publicly-routable addresses.
     try:
         resolved = _gethostbyname_bounded(sub)
-        if not ipaddress.ip_address(resolved).is_global:
+        if not _host_allowed(resolved):
             return {"host": sub, "url": "", "status": 0, "server": "", "cloudflare": False}
     except Exception:  # noqa: BLE001
         return {"host": sub, "url": "", "status": 0, "server": "", "cloudflare": False}
@@ -338,6 +338,38 @@ def _is_global(ip: str) -> bool:
         return ipaddress.ip_address(ip).is_global
     except ValueError:
         return False
+
+
+# Authorized seed networks (explicit scan range). Empty until a seed is
+# authorized; only consulted by scan-target filters via _host_allowed, never
+# by the discovered/origin guards that use _is_global directly.
+_seed_networks: list = []
+
+
+def set_seed_networks(nets) -> None:
+    """Authorize exactly these networks for scan-target filtering."""
+    global _seed_networks
+    _seed_networks = list(nets)
+
+
+def reset_seed() -> None:
+    """Clear all seed authorization."""
+    global _seed_networks
+    _seed_networks = []
+
+
+def seed_authorized(ip: str) -> bool:
+    """True if `ip` lies inside an authorized seed network."""
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return any(a.version == n.version and a in n for n in _seed_networks)
+
+
+def _host_allowed(ip: str) -> bool:
+    """Scan-target guard: globally routable OR inside an authorized seed."""
+    return _is_global(ip) or seed_authorized(ip)
 
 
 def _verify_origin(target: str, ip: str) -> dict:
@@ -625,7 +657,7 @@ def vuln_scan(target: str, outdir: Path, live_rows: list[dict], severity: str = 
     concurrency = _clamp_concurrency(concurrency)
     hosts = sorted({r["host"] for r in live_rows if r["status"]})
     # SSRF guard: drop hosts that resolve to non-public addresses.
-    hosts = [h for h in hosts if _is_global(_resolve(h))]
+    hosts = [h for h in hosts if _host_allowed(_resolve(h))]
     # Engagement scope: drop hosts outside the allow/deny rules.
     hosts = scope.for_target(target).filter_hosts(hosts)
     if not hosts:

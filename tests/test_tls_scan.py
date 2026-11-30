@@ -136,7 +136,7 @@ class TestTlsScan(unittest.TestCase):
             mock.patch.object(tls_scan.utils, "have", return_value=True),
             mock.patch.object(tls_scan.utils, "log"),
             mock.patch.object(tls_scan, "_resolve", return_value="93.184.215.14"),
-            mock.patch.object(tls_scan, "_is_global", return_value=True),
+            mock.patch.object(tls_scan, "_host_allowed", return_value=True),
         ]
         for p in patches:
             p.start()
@@ -212,7 +212,7 @@ class TestTlsScan(unittest.TestCase):
 
         def resolve(h):
             return "10.0.0.5" if h == "internal.example.com" else "93.184.215.14"
-        with mock.patch.object(tls_scan, "_is_global", side_effect=is_global), \
+        with mock.patch.object(tls_scan, "_host_allowed", side_effect=is_global), \
                 mock.patch.object(tls_scan, "_resolve", side_effect=resolve), \
                 mock.patch.object(tls_scan.utils, "run", side_effect=self._fake_run()):
             tls_scan.tls_scan("example.com", self.outdir,
@@ -221,7 +221,7 @@ class TestTlsScan(unittest.TestCase):
         self.assertNotIn("internal.example.com", self.calls[0][0])
 
     def test_no_routable_hosts(self):
-        with mock.patch.object(tls_scan, "_is_global", return_value=False), \
+        with mock.patch.object(tls_scan, "_host_allowed", return_value=False), \
                 mock.patch.object(tls_scan.utils, "run") as run:
             self.assertEqual(tls_scan.tls_scan("example.com", self.outdir,
                                                ["example.com"]), [])

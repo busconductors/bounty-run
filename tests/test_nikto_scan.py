@@ -33,7 +33,7 @@ class _Base(unittest.TestCase):
             mock.patch.object(nikto_scan.utils, "log"),
             mock.patch.object(nikto_scan.utils, "warn"),
             mock.patch.object(nikto_scan, "_resolve", return_value="93.184.216.34"),
-            mock.patch.object(nikto_scan, "_is_global", return_value=True),
+            mock.patch.object(nikto_scan, "_host_allowed", return_value=True),
         ]
         self.mocks = [p.start() for p in patches]
         self.have, _, self.warn, self.resolve, self.is_global = self.mocks

@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 
 from runner import events, utils
 from runner import proxy as proxymod
-from runner.stages import _is_global, _resolve
+from runner.stages import _host_allowed, _resolve
 
 
 def _slug(name: str) -> str:
@@ -51,7 +51,7 @@ def _hosts(target: str, hosts: list[str], max_hosts: int) -> list[str]:
         src.append(target)
     seen: set[str] = set()
     ordered = [h for h in src if not (h in seen or seen.add(h))]
-    return [h for h in ordered if _is_global(_resolve(h))][:max_hosts]
+    return [h for h in ordered if _host_allowed(_resolve(h))][:max_hosts]
 
 
 def waf_scan(target: str, outdir: Path, hosts: list[str], max_hosts: int = 20,

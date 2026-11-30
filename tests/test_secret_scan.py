@@ -1,6 +1,6 @@
 """Unit tests for runner.secret_scan.
 
-Hermetic — _fetch, _resolve and _is_global are always stubbed; no network.
+Hermetic — _fetch, _resolve and _host_allowed are always stubbed; no network.
 
     cd ~/tools/bounty-run && python3 -m unittest discover -s tests -v
 """
@@ -33,7 +33,7 @@ class SecretScanBase(unittest.TestCase):
             self.addCleanup(p.stop)
         self.resolve = mock.patch.object(ss, "_resolve", return_value="8.8.8.8").start()
         self.addCleanup(mock.patch.stopall)
-        self.is_global = mock.patch.object(ss, "_is_global", return_value=True).start()
+        self.is_global = mock.patch.object(ss, "_host_allowed", return_value=True).start()
 
     def write_hosts(self, *hosts):
         (self.outdir / "live_hosts.txt").write_text(
@@ -161,7 +161,7 @@ class TestJsExtraction(SecretScanBase):
 class TestGuards(SecretScanBase):
     def test_non_global_host_skipped(self):
         self.resolve.return_value = "127.0.0.1"
-        self.is_global.side_effect = stages._is_global  # real check
+        self.is_global.side_effect = stages._host_allowed  # real check
         f, fetch = self.run_scan({HOME: "AKIAIOSFODNN7EXAMPLE"})
         self.assertEqual(f, [])
         fetch.assert_not_called()

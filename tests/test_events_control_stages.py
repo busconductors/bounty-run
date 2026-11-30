@@ -60,7 +60,7 @@ class TestSecretScanCancel(unittest.TestCase):
 
         with mock.patch.object(secret_scan, "_fetch", side_effect=fake_fetch), \
              mock.patch.object(secret_scan, "_resolve", return_value="8.8.8.8"), \
-             mock.patch.object(secret_scan, "_is_global", return_value=True):
+             mock.patch.object(secret_scan, "_host_allowed", return_value=True):
             rc, _, tmp, exc = run_with_events({"secret_scan": secret_side})
         self.addCleanup(tmp.cleanup)
         self.assertIsNone(exc)
@@ -120,7 +120,7 @@ class TestCorsProgress(unittest.TestCase):
 
         with mock.patch.object(http_headers, "_send_origin", side_effect=fake_send), \
              mock.patch.object(http_headers, "_resolve", return_value="8.8.8.8"), \
-             mock.patch.object(http_headers, "_is_global", return_value=True):
+             mock.patch.object(http_headers, "_host_allowed", return_value=True):
             rc, _, tmp, exc = run_with_events({"cors_scan": cors_side})
         self.addCleanup(tmp.cleanup)
         self.assertIsNone(exc)

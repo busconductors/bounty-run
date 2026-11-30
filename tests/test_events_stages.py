@@ -140,7 +140,7 @@ class TestNiktoSkipPropagates(_EventsBase):
              mock.patch.object(nikto_scan.utils, "log"), \
              mock.patch.object(nikto_scan.utils, "warn"), \
              mock.patch.object(nikto_scan, "_resolve", return_value="93.184.216.34"), \
-             mock.patch.object(nikto_scan, "_is_global", return_value=True), \
+             mock.patch.object(nikto_scan, "_host_allowed", return_value=True), \
              mock.patch.object(nikto_scan.utils, "run",
                                side_effect=events.StageSkipped("nikto")):
             with self.assertRaises(events.StageSkipped):
@@ -154,7 +154,7 @@ class TestTlsSkipPropagates(_EventsBase):
              mock.patch.object(tls_scan.utils, "log"), \
              mock.patch.object(tls_scan.utils, "warn"), \
              mock.patch.object(tls_scan, "_resolve", return_value="93.184.215.14"), \
-             mock.patch.object(tls_scan, "_is_global", return_value=True), \
+             mock.patch.object(tls_scan, "_host_allowed", return_value=True), \
              mock.patch.object(tls_scan.utils, "run",
                                side_effect=events.StageSkipped("tls")):
             with self.assertRaises(events.StageSkipped):

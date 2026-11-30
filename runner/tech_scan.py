@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from runner import events, utils
 from runner import proxy as proxymod
-from runner.stages import _is_global, _resolve
+from runner.stages import _host_allowed, _resolve
 
 
 def _read_live_hosts(path) -> list[str]:
@@ -41,7 +41,7 @@ def _live_hosts(outdir: Path, target: str, hosts: list[str] | None) -> list[str]
     else:
         live_path = Path(outdir) / "live_hosts.txt"
         src = _read_live_hosts(live_path) if live_path.exists() else [target]
-    return [h for h in src if _is_global(_resolve(h))]
+    return [h for h in src if _host_allowed(_resolve(h))]
 
 
 def _version(info: dict) -> str:

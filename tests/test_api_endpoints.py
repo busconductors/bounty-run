@@ -61,7 +61,7 @@ class TestScan(unittest.TestCase):
     def _run(self, outdir):
         with mock.patch.object(api_endpoints.utils, "have", return_value=True), \
              mock.patch.object(api_endpoints, "_resolve", return_value="93.184.216.34"), \
-             mock.patch.object(api_endpoints, "_is_global", return_value=True), \
+             mock.patch.object(api_endpoints, "_host_allowed", return_value=True), \
              mock.patch.object(api_endpoints.utils, "log"), \
              mock.patch.object(api_endpoints.utils, "warn"), \
              mock.patch.object(api_endpoints.utils, "run",
@@ -95,7 +95,7 @@ class TestScan(unittest.TestCase):
             outdir = Path(d)
             with mock.patch.object(api_endpoints.utils, "have", return_value=True), \
                  mock.patch.object(api_endpoints, "_resolve", return_value="93.184.216.34"), \
-                 mock.patch.object(api_endpoints, "_is_global", return_value=True), \
+                 mock.patch.object(api_endpoints, "_host_allowed", return_value=True), \
                  mock.patch.object(api_endpoints.utils, "log"), \
                  mock.patch.object(api_endpoints.utils, "warn"), \
                  mock.patch.object(api_endpoints.utils, "run",
@@ -118,7 +118,7 @@ class TestGuards(unittest.TestCase):
     def test_no_hosts_returns_empty(self):
         with mock.patch.object(api_endpoints.utils, "have", return_value=True), \
              mock.patch.object(api_endpoints, "_resolve", return_value="10.0.0.1"), \
-             mock.patch.object(api_endpoints, "_is_global", return_value=False), \
+             mock.patch.object(api_endpoints, "_host_allowed", return_value=False), \
              mock.patch.object(api_endpoints.utils, "warn"), \
              mock.patch.object(api_endpoints.utils, "log"):
             self.assertEqual(

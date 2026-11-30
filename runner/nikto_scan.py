@@ -2,7 +2,7 @@
 
 Flow:
   1. Collect hosts: target + live hostnames, normalised (lowercase, no trailing
-     dot), deduped, SSRF-guarded via `_is_global(_resolve(h))`, capped at
+     dot), deduped, SSRF-guarded via `_host_allowed(_resolve(h))`, capped at
      `max_hosts`.
   2. Per host, in a thread pool, run
      `nikto -h https://<host> -Format json -o <outdir>/nikto/<host>.json
@@ -29,7 +29,7 @@ from pathlib import Path
 
 from runner import events, utils
 from runner import proxy as proxymod
-from runner.stages import _is_global, _resolve
+from runner.stages import _host_allowed, _resolve
 
 # (category, compiled rule, severity) — case-insensitive, first match wins.
 _RULES = [
@@ -96,7 +96,7 @@ def _candidate_hosts(target: str, hosts: list[str], max_hosts: int) -> list[str]
         if not h or h in seen:
             continue
         seen.add(h)
-        if not _is_global(_resolve(h)):
+        if not _host_allowed(_resolve(h)):
             continue
         out.append(h)
         if len(out) >= max_hosts:

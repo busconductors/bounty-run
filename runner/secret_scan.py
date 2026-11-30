@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 from runner import events, evidence, utils
-from runner.stages import _is_global, _resolve
+from runner.stages import _host_allowed, _resolve
 
 try:
     import requests  # noqa: F401 - availability probe for HAVE_REQUESTS
@@ -76,7 +76,7 @@ def secret_scan(target: str, outdir: Path) -> list[dict]:
         utils.warn(f"{live_path} missing — skipping secret scan")
         return []
 
-    hosts = [h for h in _read_live_hosts(live_path) if _is_global(_resolve(h))]
+    hosts = [h for h in _read_live_hosts(live_path) if _host_allowed(_resolve(h))]
 
     findings: list[dict] = []
     stage = events.current_stage() or "secret"
