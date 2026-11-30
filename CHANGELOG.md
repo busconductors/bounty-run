@@ -5,6 +5,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-11-30
+
+### Fixed
+
+- **IP/CIDR targets now pass through the TUI and the shared Go core
+  unchanged.** Previously the domain-only target normalizer reduced a CIDR to
+  a single host, so CIDR seeding only worked from the engine CLI. The core
+  gains `ClassifyTarget` (IPv4 and CIDR accepted, IPv6 rejected), the
+  run-directory leaf is sanitized for an IP/CIDR target, and the TUI accepts
+  and forwards IP/CIDR targets.
+
 ## [1.6.0] - 2026-11-30
 
 ### Added
