@@ -28,7 +28,9 @@ var stageIDs = []string{"subs", "panel", "live", "cf", "origin", "nmap", "waf", 
 type stageToggle struct{ id, hint string }
 
 // toggles is the Custom list, in pipeline order. Every id is a --skip token,
-// an opt-in flag of the same name, or both (cli.py OPT_IN_STAGES).
+// an opt-in flag of the same name, or both (cli.py OPT_IN_STAGES). The
+// exceptions are allow-private/allow-public: authorization flags that are
+// neither --skip tokens nor stages.
 var toggles = []stageToggle{
 	{"subs", "subdomain enum · passive"},
 	{"amass", "+ amass · needs API keys"},

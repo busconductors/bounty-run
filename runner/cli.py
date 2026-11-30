@@ -342,8 +342,8 @@ def _seed_gate_error(spec: TargetSpec, args) -> str:
         return (f"{spec.value} is a public CIDR block;"
                 " scanning it requires --allow-public")
     if net.num_addresses > args.max_hosts:
-        return (f"{spec.value} has {net.num_addresses} hosts, over --max-hosts "
-                f"{args.max_hosts} — narrow the range or raise --max-hosts")
+        return (f"{spec.value} is a {net.num_addresses}-address block, exceeding --max-hosts "
+                f"({args.max_hosts}) — narrow the range or raise --max-hosts")
     return ""
 
 
@@ -679,8 +679,13 @@ def _pipeline(args, target: str, outdir: Path, skip: set[str], st: RunState,
         with events.stage("content") as sc:
             _hdr("content")
             if seed_hosts:
-                st.content = stages.content_discovery_hosts(
-                    live, outdir, args.wordlist, **pkw)
+                # Only genuinely-live hosts: never ffuf a whole dead block.
+                live_only = [r["host"] for r in st.rows if r["status"]]
+                if live_only:
+                    st.content = stages.content_discovery_hosts(
+                        live_only, outdir, args.wordlist, **pkw)
+                else:
+                    utils.warn("no live hosts in seed block — skipping content discovery")
             else:
                 st.content = stages.content_discovery(
                     target, outdir, args.wordlist, **pkw)
