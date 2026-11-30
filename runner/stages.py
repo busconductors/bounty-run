@@ -712,10 +712,10 @@ def vuln_scan(target: str, outdir: Path, live_rows: list[dict], severity: str = 
     return findings
 
 
-def content_discovery(target: str, outdir: Path, wordlist: str, threads: int = 40,
-                      proxy=None) -> list[str]:
-    """Stage 6: ffuf content discovery against the main target."""
-    utils.log("content discovery (ffuf)")
+def _ffuf_host(host: str, outdir: Path, wordlist: str, threads: int = 40,
+               proxy=None, tag: bool = False) -> list[str]:
+    """ffuf against one host. Returns sorted unique paths (host-tagged when
+    ``tag``). Does not write the output file; callers aggregate."""
     if not utils.have("ffuf"):
         utils.warn("ffuf not found — skipping")
         events.mark_skipped("tool missing: ffuf")
@@ -730,10 +730,10 @@ def content_discovery(target: str, outdir: Path, wordlist: str, threads: int = 4
     def _on_line(line: str) -> None:
         line = line.strip()
         if line:
-            events.finding("info", "ffuf:path", target, f"https://{target}/{line}", line)
+            events.finding("info", "ffuf:path", host, f"https://{host}/{line}", line)
 
     out = utils.run(
-        f"ffuf -u https://{target}/FUZZ -w {shlex.quote(wordlist)} "
+        f"ffuf -u https://{host}/FUZZ -w {shlex.quote(wordlist)} "
         # 302/307 excluded: wildcard-redirect sites answer every path with a
         # temporary redirect, which -ac can't filter, flooding the count.
         f"-mc 200,204,301,401,403 -ac -t {threads} -s{px}",
@@ -742,6 +742,27 @@ def content_discovery(target: str, outdir: Path, wordlist: str, threads: int = 4
         **proxymod.run_kw(proxy),
     )
     paths = sorted({line.strip() for line in out.splitlines() if line.strip()})
+    return [f"{host}:{p}" for p in paths] if tag else paths
+
+
+def content_discovery(target: str, outdir: Path, wordlist: str, threads: int = 40,
+                      proxy=None) -> list[str]:
+    """Stage 6: ffuf content discovery against the main target."""
+    utils.log("content discovery (ffuf)")
+    paths = _ffuf_host(target, outdir, wordlist, threads, proxy)
+    outfile = outdir / "content_discovery.txt"
+    outfile.write_text("\n".join(paths) + "\n")
+    utils.log(f"  {len(paths)} path(s) -> {outfile.name}")
+    return paths
+
+
+def content_discovery_hosts(hosts: list[str], outdir: Path, wordlist: str,
+                            threads: int = 40, proxy=None) -> list[str]:
+    """Stage 6 for ip/cidr seeds: ffuf each live host, host-tagged results."""
+    utils.log(f"content discovery (ffuf) across {len(hosts)} host(s)")
+    paths: list[str] = []
+    for h in hosts:
+        paths.extend(_ffuf_host(h, outdir, wordlist, threads, proxy, tag=True))
     outfile = outdir / "content_discovery.txt"
     outfile.write_text("\n".join(paths) + "\n")
     utils.log(f"  {len(paths)} path(s) -> {outfile.name}")

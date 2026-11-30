@@ -678,7 +678,12 @@ def _pipeline(args, target: str, outdir: Path, skip: set[str], st: RunState,
     if ok("content"):
         with events.stage("content") as sc:
             _hdr("content")
-            st.content = stages.content_discovery(target, outdir, args.wordlist, **pkw)
+            if seed_hosts:
+                st.content = stages.content_discovery_hosts(
+                    live, outdir, args.wordlist, **pkw)
+            else:
+                st.content = stages.content_discovery(
+                    target, outdir, args.wordlist, **pkw)
             sc.counts["content"] = len(st.content)
 
     if ok("api"):

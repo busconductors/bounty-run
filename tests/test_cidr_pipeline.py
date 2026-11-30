@@ -7,7 +7,7 @@ from runner import cli
 def _run_pipeline(tmp_path, target, live_rows=None, extra=()):
     spec = cli.classify_target(target)
     args = cli.build_parser().parse_args(
-        [target, "--allow-private", "--skip", "panel,secret,cors", *extra])
+        [target, "--allow-private", "--skip", "panel,secret,cors,param,api", *extra])
     st = cli.RunState(spec.value)
     m = {}
     with mock.patch.object(cli.stages, "live_hosts", return_value=live_rows or []) as m["live"], \
@@ -17,7 +17,8 @@ def _run_pipeline(tmp_path, target, live_rows=None, extra=()):
          mock.patch.object(cli.dork_scan, "dork_scan", return_value=[]) as m["dork"], \
          mock.patch.object(cli.waf_scan, "waf_scan", return_value=[]) as m["waf"], \
          mock.patch.object(cli.stages, "vuln_scan", return_value=[]) as m["vuln"], \
-         mock.patch.object(cli.stages, "content_discovery", return_value=[]), \
+         mock.patch.object(cli.stages, "content_discovery", return_value=[]) as m["content"], \
+         mock.patch.object(cli.stages, "content_discovery_hosts", return_value=[]) as m["content_hosts"], \
          mock.patch.object(cli.events, "mark_skipped") as m["skipped"], \
          mock.patch.object(cli.events, "enabled", return_value=True), \
          mock.patch.object(cli, "write_summary"), mock.patch.object(cli.report, "write_findings_report"):
@@ -32,6 +33,11 @@ def test_cidr_seed_skips_domain_stages_and_probes_hosts(tmp_path):
     assert m["live"].call_args.args[0] == ["10.0.0.1", "10.0.0.2"]
     assert st.subs == ["10.0.0.1", "10.0.0.2"]
     assert m["skipped"].called
+
+
+def test_seed_uses_per_host_content_discovery(tmp_path):
+    st, m = _run_pipeline(tmp_path, "10.0.0.0/30")
+    assert m["content_hosts"].called and not m["content"].called
 
 
 def test_ip_seed_probes_single_host(tmp_path):
