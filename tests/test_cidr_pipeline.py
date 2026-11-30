@@ -38,6 +38,7 @@ def test_cidr_seed_skips_domain_stages_and_probes_hosts(tmp_path):
 def test_seed_uses_per_host_content_discovery(tmp_path):
     st, m = _run_pipeline(tmp_path, "10.0.0.0/30")
     assert m["content_hosts"].called and not m["content"].called
+    assert m["content_hosts"].call_args.args[0] == ["10.0.0.1", "10.0.0.2"]
 
 
 def test_ip_seed_probes_single_host(tmp_path):

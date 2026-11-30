@@ -712,19 +712,20 @@ def vuln_scan(target: str, outdir: Path, live_rows: list[dict], severity: str = 
     return findings
 
 
-def _ffuf_host(host: str, outdir: Path, wordlist: str, threads: int = 40,
-               proxy=None, tag: bool = False) -> list[str]:
+def _ffuf_host(host: str, wordlist: str, threads: int = 40,
+               proxy=None, tag: bool = False) -> list[str] | None:
     """ffuf against one host. Returns sorted unique paths (host-tagged when
-    ``tag``). Does not write the output file; callers aggregate."""
+    ``tag``), or None when ffuf could not run (missing tool/wordlist, proxy
+    gate). Does not write the output file; callers aggregate."""
     if not utils.have("ffuf"):
         utils.warn("ffuf not found — skipping")
         events.mark_skipped("tool missing: ffuf")
-        return []
+        return None
     if not Path(wordlist).exists():
         utils.warn(f"wordlist not found: {wordlist} — skipping ffuf")
-        return []
+        return None
     if not proxymod.gate(proxy, "ffuf"):
-        return []
+        return None
     px = proxy.cli("ffuf") if proxy is not None else ""
 
     def _on_line(line: str) -> None:
@@ -749,7 +750,9 @@ def content_discovery(target: str, outdir: Path, wordlist: str, threads: int = 4
                       proxy=None) -> list[str]:
     """Stage 6: ffuf content discovery against the main target."""
     utils.log("content discovery (ffuf)")
-    paths = _ffuf_host(target, outdir, wordlist, threads, proxy)
+    paths = _ffuf_host(target, wordlist, threads, proxy)
+    if paths is None:
+        return []
     outfile = outdir / "content_discovery.txt"
     outfile.write_text("\n".join(paths) + "\n")
     utils.log(f"  {len(paths)} path(s) -> {outfile.name}")
@@ -762,7 +765,10 @@ def content_discovery_hosts(hosts: list[str], outdir: Path, wordlist: str,
     utils.log(f"content discovery (ffuf) across {len(hosts)} host(s)")
     paths: list[str] = []
     for h in hosts:
-        paths.extend(_ffuf_host(h, outdir, wordlist, threads, proxy, tag=True))
+        found = _ffuf_host(h, wordlist, threads, proxy, tag=True)
+        if found is None:  # ffuf can't run for any host; warned once, no file
+            return []
+        paths.extend(found)
     outfile = outdir / "content_discovery.txt"
     outfile.write_text("\n".join(paths) + "\n")
     utils.log(f"  {len(paths)} path(s) -> {outfile.name}")
