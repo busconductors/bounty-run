@@ -5,6 +5,26 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-11-30
+
+### Added
+
+- **CIDR / IP-range scan seeding.** The engine now accepts a bare IPv4
+  address or a CIDR block as the target. A block is expanded into hosts and
+  the stage pipeline runs against them; the subdomain, Cloudflare, origin,
+  and dork stages are skipped for an IP/CIDR seed.
+- **Authorization gates for range scans.** `--allow-private` is required to
+  scan an internal (RFC1918) range and `--allow-public` is required to scan a
+  public CIDR block. A block larger than `--max-hosts` is refused.
+- **Per-host content discovery** for IP/CIDR seeds: ffuf runs against each
+  live host.
+- **Per-host resolved IP** is shown on live-host rows.
+
+### Changed
+
+- The resolved target IP is now always surfaced: in SUMMARY.md, the terminal
+  end-line, and the HTML report cover.
+
 ## [1.5.0] - 2026-11-28
 
 ### Added
