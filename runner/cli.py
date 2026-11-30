@@ -1,6 +1,7 @@
 """Bounty Runner CLI — orchestrate the recon pipeline."""
 import argparse
 import collections
+import ipaddress
 import os
 import re
 import time
@@ -271,6 +272,46 @@ def _normalize_target(raw: str) -> str:
     if not re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+", t):
         return ""
     return t
+
+
+@dataclass(frozen=True)
+class TargetSpec:
+    kind: str  # "domain" | "ip" | "cidr" | "invalid"
+    value: str
+    network: "ipaddress.IPv4Network | None" = None
+
+
+def classify_target(raw: str) -> TargetSpec:
+    """Classify user input as a domain, IPv4 address, IPv4 CIDR, or invalid."""
+    t = (raw or "").strip()
+    try:
+        ip = ipaddress.ip_address(t)
+    except ValueError:
+        ip = None
+    if ip is not None:
+        if ip.version != 4:
+            return TargetSpec("invalid", t)
+        return TargetSpec("ip", str(ip), ipaddress.ip_network(f"{ip}/32"))
+    if "/" in t:
+        try:
+            net = ipaddress.ip_network(t, strict=False)
+        except ValueError:
+            net = None
+        if net is not None:
+            if net.version != 4:
+                return TargetSpec("invalid", t)
+            return TargetSpec("cidr", str(net), net)
+    if ":" in t and "://" not in t and t.count(":") > 1:
+        return TargetSpec("invalid", t)  # IPv6-looking, never a hostname
+    host = _normalize_target(t)
+    if not host:
+        return TargetSpec("invalid", t)
+    try:
+        ipaddress.ip_address(host)  # dotted-quad leftovers (bad CIDR, ip:port)
+        return TargetSpec("invalid", t)
+    except ValueError:
+        pass
+    return TargetSpec("domain", host)
 
 
 def _merge_origins_by_ip(origins: list[dict]) -> list[dict]:
