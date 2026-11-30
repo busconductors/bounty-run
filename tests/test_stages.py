@@ -59,7 +59,7 @@ class ProbeHostTests(unittest.TestCase):
         with mock.patch.object(stages.socket, "gethostbyname", return_value="127.0.0.1"), \
              mock.patch.object(stages, "requests") as req:
             row = stages._probe_host("evil.internal", 5)
-        self.assertEqual(row, {"host": "evil.internal", "url": "", "status": 0,
+        self.assertEqual(row, {"host": "evil.internal", "ip": "127.0.0.1", "url": "", "status": 0,
                                "server": "", "cloudflare": False})
         req.get.assert_not_called()
 

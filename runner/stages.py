@@ -142,12 +142,15 @@ def subdomain_enum(target: str, outdir: Path, skip_amass: bool = True, *,
 def _probe_host(sub: str, timeout: int) -> dict:
     """Probe one host over HTTPS then HTTP; return its status row."""
     # SSRF guard: only probe publicly-routable addresses.
+    resolved = ""
     try:
         resolved = _gethostbyname_bounded(sub)
         if not _host_allowed(resolved):
-            return {"host": sub, "url": "", "status": 0, "server": "", "cloudflare": False}
+            return {"host": sub, "ip": resolved, "url": "", "status": 0,
+                    "server": "", "cloudflare": False}
     except Exception:  # noqa: BLE001
-        return {"host": sub, "url": "", "status": 0, "server": "", "cloudflare": False}
+        return {"host": sub, "ip": resolved, "url": "", "status": 0,
+                "server": "", "cloudflare": False}
 
     for scheme in ("https", "http"):
         url = f"{scheme}://{sub}"
@@ -157,11 +160,12 @@ def _probe_host(sub: str, timeout: int) -> dict:
             server = r.headers.get("Server", "")
             is_cf = "cf-ray" in r.headers or "cloudflare" in server.lower()
             r.close()
-            return {"host": sub, "url": r.url, "status": r.status_code,
+            return {"host": sub, "ip": resolved, "url": r.url, "status": r.status_code,
                     "server": server, "cloudflare": is_cf}
         except Exception:  # noqa: BLE001
             continue
-    return {"host": sub, "url": "", "status": 0, "server": "", "cloudflare": False}
+    return {"host": sub, "ip": resolved, "url": "", "status": 0,
+            "server": "", "cloudflare": False}
 
 
 def live_hosts(subdomains: list[str], outdir: Path, timeout: int = 8,

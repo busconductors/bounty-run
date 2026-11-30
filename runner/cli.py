@@ -248,7 +248,7 @@ def write_summary(outdir: Path, target: str, subs: list[str], rows: list[dict], 
         "## Live hosts",
         "",
     ]
-    lines += [f"- `{r['host']}` — {r['status']} — {r['server']}" for r in live]
+    lines += [f"- `{r['host']}` — {r.get('ip') or '?'} — {r['status']} — {r['server']}" for r in live]
     if origins:
         lines += [
             "",
