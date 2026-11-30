@@ -115,6 +115,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--evidence-max-body", type=_positive_int, default=256_000, metavar="N",
                    help="cap stored response bodies at N bytes (default 256000)")
     p.add_argument("--max-hosts", type=_positive_int, default=1000, help="cap on hosts to probe (default 1000)")
+    p.add_argument("--allow-private", action="store_true",
+                   help="authorize an IP/CIDR seed in private/internal address space "
+                        "(RFC1918, loopback, link-local, CGNAT)")
+    p.add_argument("--allow-public", action="store_true",
+                   help="authorize a public CIDR block seed (more than one host)")
     p.add_argument("--wordlist", default="/usr/share/wordlists/dirb/common.txt",
                    help="ffuf content-discovery wordlist (default: dirb/common.txt)")
     p.add_argument("--skip",
@@ -312,6 +317,34 @@ def classify_target(raw: str) -> TargetSpec:
     except ValueError:
         pass
     return TargetSpec("domain", host)
+
+
+_PRIVATE_SEED_SPACE = tuple(ipaddress.ip_network(n) for n in (
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+    "172.16.0.0/12", "192.168.0.0/16"))
+
+
+def _seed_touches_private(net) -> bool:
+    return any(net.overlaps(p) for p in _PRIVATE_SEED_SPACE)
+
+
+def _seed_touches_public(net) -> bool:
+    return not any(net.subnet_of(p) for p in _PRIVATE_SEED_SPACE)
+
+
+def _seed_gate_error(spec: TargetSpec, args) -> str:
+    """Authorization gates for an ip/cidr seed; '' when it may proceed."""
+    net = spec.network
+    if _seed_touches_private(net) and not args.allow_private:
+        return (f"{spec.value} is private/internal address space;"
+                " scanning it requires --allow-private")
+    if _seed_touches_public(net) and net.num_addresses > 1 and not args.allow_public:
+        return (f"{spec.value} is a public CIDR block;"
+                " scanning it requires --allow-public")
+    if net.num_addresses > args.max_hosts:
+        return (f"{spec.value} has {net.num_addresses} hosts, over --max-hosts "
+                f"{args.max_hosts} — narrow the range or raise --max-hosts")
+    return ""
 
 
 def _merge_origins_by_ip(origins: list[dict]) -> list[dict]:
@@ -756,15 +789,26 @@ def main(argv=None) -> int:
         print(f"error: invalid {httpclient.HEADERS_ENV_VAR}: {e}",
               file=__import__("sys").stderr)
         return 2
-    target = _normalize_target(args.target)
-    if not target:
-        print("error: invalid target — use a bare domain (e.g. example.com)",
+    target_spec = classify_target(args.target)
+    target = target_spec.value
+    if target_spec.kind == "invalid":
+        print("error: invalid target — use a bare domain (e.g. example.com), "
+              "an IPv4 address, or an IPv4 CIDR block (IPv6 is not supported)",
               file=__import__("sys").stderr)
         return 2
+    seeded = target_spec.kind in ("ip", "cidr")
+    if seeded:
+        gate = _seed_gate_error(target_spec, args)
+        if gate:
+            print(f"error: {gate}", file=__import__("sys").stderr)
+            return 2
 
+    allow_rules = list(getattr(args, "scope_allow", None) or [])
+    if seeded:
+        allow_rules.insert(0, target_spec.value)
     try:
         active_scope = scope.from_args(
-            target, getattr(args, "scope_allow", None),
+            target, allow_rules,
             getattr(args, "scope_deny", None), getattr(args, "scope_file", None))
     except re.error as e:
         print(f"error: invalid scope regex: {e}", file=__import__("sys").stderr)
@@ -777,6 +821,8 @@ def main(argv=None) -> int:
               file=__import__("sys").stderr)
         return 2
     scope.set_active(active_scope)
+    if seeded:  # only after every gate has passed
+        stages.set_seed_networks([target_spec.network])
 
     # Run-level proxy: --proxy wins, BOUNTY_RUN_PROXY is the fallback (the TUI
     # passes it via env so credentials stay out of world-readable argv).
@@ -786,6 +832,7 @@ def main(argv=None) -> int:
     except ValueError as e:
         print(f"error: invalid {proxy.ENV_VAR}: {e}", file=stderr)
         scope.reset()
+        stages.reset_seed()
         return 2
     # set_secrets replaces the registered set, so this is the one registration.
     utils.set_secrets((*(pcfg.secrets if pcfg is not None else ()),
@@ -796,12 +843,14 @@ def main(argv=None) -> int:
             print("error: SOCKS5 needs PySocks: pip install 'requests[socks]' "
                   "(Kali: apt install python3-socks)", file=stderr)
             scope.reset()
+            stages.reset_seed()
             utils.set_secrets(())
             return 2
         perr = proxy.preflight(pcfg, target)
         if perr:
             print(f"error: proxy preflight failed — {perr}", file=stderr)
             scope.reset()
+            stages.reset_seed()
             utils.set_secrets(())
             return 2
     else:
@@ -820,7 +869,7 @@ def main(argv=None) -> int:
         if not args.no_banner:
             banner.print_banner()
 
-        outdir = _resolve_outdir(target, args.output_dir, args.interactive)
+        outdir = _resolve_outdir(target.replace("/", "_"), args.output_dir, args.interactive)
         outdir.mkdir(parents=True, exist_ok=True)
         skip = set(x.strip() for x in (args.skip or "").split(",") if x.strip())
 
@@ -846,6 +895,7 @@ def main(argv=None) -> int:
             httpclient.configure(httpclient.HttpConfig())
         evidence.reset()
         scope.reset()
+        stages.reset_seed()
         utils.set_secrets(())
         if args.events:
             events.reset()
