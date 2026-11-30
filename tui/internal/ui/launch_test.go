@@ -278,6 +278,30 @@ func TestLaunchPresetOptions(t *testing.T) {
 	}
 }
 
+func TestLaunchAllowToggles(t *testing.T) {
+	l := newLaunch(Config{})
+	l.target, l.preset = "a.com", "custom"
+	l.custom = []string{"subs", "allow-private", "allow-public"}
+	o, err := l.options()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !o.AllowPrivate || !o.AllowPublic {
+		t.Errorf("allow flags = %v/%v, want true/true", o.AllowPrivate, o.AllowPublic)
+	}
+	if slices.Contains(o.Skip, "allow-private") || slices.Contains(o.Skip, "allow-public") {
+		t.Errorf("allow flags leaked into skip: %v", o.Skip)
+	}
+	l.custom = []string{"subs"}
+	o, _ = l.options()
+	if o.AllowPrivate || o.AllowPublic {
+		t.Error("allow flags on when toggles are off")
+	}
+	if slices.Contains(o.Skip, "allow-private") {
+		t.Errorf("allow-private must not be a skip token: %v", o.Skip)
+	}
+}
+
 func TestLaunchCustomDefaultsToStandard(t *testing.T) {
 	l := newLaunch(Config{})
 	l.target, l.preset = "a.com", "custom"

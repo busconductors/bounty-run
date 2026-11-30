@@ -54,12 +54,14 @@ var toggles = []stageToggle{
 	{"tech", "tech fingerprint"},
 	{"headi", "169 req/URL · intrusive"},
 	{"noauth", "unauth interface exposure · intrusive"},
+	{"allow-private", "authorize scanning private/RFC1918 ip/cidr seeds"},
+	{"allow-public", "authorize scanning public ip/cidr seeds"},
 }
 
 // optInFlags are toggles that turn on an engine flag instead of being skipped
 // when off; the engine leaves them off by default.
 var optInFlags = map[string]bool{"amass": true, "nmap-full": true, "nmap": true, "tls": true,
-	"nikto": true, "metis": true, "headi": true, "noauth": true}
+	"nikto": true, "metis": true, "headi": true, "noauth": true, "allow-private": true, "allow-public": true}
 
 type preset struct {
 	id, label, desc string
@@ -107,6 +109,7 @@ func applyToggles(o *engine.Options, on []string) {
 	o.Amass, o.Nmap, o.NmapFull = enabled("amass"), enabled("nmap"), enabled("nmap-full")
 	o.TLS, o.Nikto, o.Metis, o.Headi = enabled("tls"), enabled("nikto"), enabled("metis"), enabled("headi")
 	o.Noauth = enabled("noauth")
+	o.AllowPrivate, o.AllowPublic = enabled("allow-private"), enabled("allow-public")
 	o.Skip = nil
 	for _, t := range toggles {
 		if !optInFlags[t.id] && !enabled(t.id) {
