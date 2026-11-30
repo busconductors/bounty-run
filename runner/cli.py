@@ -481,8 +481,31 @@ def _emit_findings(findings: list[dict]) -> None:
                        f.get("name") or f.get("template") or "")
 
 
-def _pipeline(args, target: str, outdir: Path, skip: set[str], st: RunState) -> None:
+_SEED_SKIPPED_STAGES = ("subs", "cf", "origin", "origin_deep", "dork")
+
+
+def _seed_hosts(spec) -> list[str]:
+    """Hosts an ip/cidr seed expands to; empty for a domain (or no spec)."""
+    if spec is None or spec.kind not in ("ip", "cidr"):
+        return []
+    if spec.kind == "ip":
+        return [spec.value]
+    return [str(h) for h in spec.network.hosts()]
+
+
+def _pipeline(args, target: str, outdir: Path, skip: set[str], st: RunState,
+              spec=None) -> None:
     SPEC = stage_registry.SPEC
+    seed_hosts = _seed_hosts(spec)
+    if seed_hosts:
+        # Domain-only stages make no sense for a raw IP/CIDR seed: report them
+        # skipped, then run the pipeline from the expanded host list.
+        for sid in _SEED_SKIPPED_STAGES:
+            if events.enabled():
+                with events.stage(sid):
+                    events.mark_skipped("ip/cidr seed: domain-only stage")
+        skip = set(skip) | set(_SEED_SKIPPED_STAGES)
+        st.subs = list(seed_hosts)
 
     def ok(sid: str) -> bool:
         """Whether a stage runs under the current skip set, opt-in flags and gate."""
@@ -571,7 +594,7 @@ def _pipeline(args, target: str, outdir: Path, skip: set[str], st: RunState) -> 
             st.rows = stages.live_hosts(st.subs, outdir, timeout=args.timeout,
                                         threads=args.threads, max_hosts=args.max_hosts)
             sc.counts["live"] = len([r for r in st.rows if r["status"]])
-    live = [r["host"] for r in st.rows if r["status"]] or [target]
+    live = [r["host"] for r in st.rows if r["status"]] or seed_hosts or [target]
     if ok("cf"):
         with events.stage("cf") as sc:
             _hdr("cf")
@@ -646,7 +669,8 @@ def _pipeline(args, target: str, outdir: Path, skip: set[str], st: RunState) -> 
             new = record_prov(keep(stages.vuln_scan(
                 target, outdir, st.rows, severity=args.nuclei_severity,
                 concurrency=args.nuclei_c, timeout=args.nuclei_timeout,
-                origins=scan_origins, oast=stage_registry.oast_enabled(args), **pkw), "vuln"), "vuln")
+                origins=scan_origins, oast=stage_registry.oast_enabled(args), **pkw,
+                **({"fallback_hosts": seed_hosts} if seed_hosts else {})), "vuln"), "vuln")
             st.findings += new
             sc.counts["findings"] = len(new)
             report.write_findings_report(outdir, target, st.findings, [], origins=st.origins)
@@ -881,7 +905,7 @@ def main(argv=None) -> int:
             events.write_run_json(target, flags, __version__)
             events.run_start(target, flags, PLANNED_STAGES(args, skip))
 
-        return _run(args, target, outdir, skip)
+        return _run(args, target, outdir, skip, target_spec)
     except Exception:
         if not env_headers:
             raise
@@ -901,7 +925,7 @@ def main(argv=None) -> int:
             events.reset()
 
 
-def _run(args, target: str, outdir: Path, skip: set[str]) -> int:
+def _run(args, target: str, outdir: Path, skip: set[str], spec=None) -> int:
     utils.log(f"Bounty Runner v{__version__} — target: {target}")
     utils.log(f"output dir: {outdir}")
     pcfg = proxy.from_args(args)
@@ -920,7 +944,7 @@ def _run(args, target: str, outdir: Path, skip: set[str]) -> int:
     report_path, summary_path = str(outdir / "FINDINGS.md"), str(outdir / "SUMMARY.md")
     try:
         try:
-            _pipeline(args, target, outdir, skip, st)
+            _pipeline(args, target, outdir, skip, st, spec=spec)
         except events.RunCancelled:
             # partial report from whatever the finished stages gathered
             _finish(args, target, outdir, skip, st)

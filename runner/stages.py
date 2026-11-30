@@ -634,7 +634,7 @@ def _emit_nuclei_finding_from_line(line: str) -> None:
 
 def vuln_scan(target: str, outdir: Path, live_rows: list[dict], severity: str = "info,low,medium,high,critical",
               concurrency: int = 25, timeout: int = 1800, origins: list[dict] = None,
-              oast: bool = True, proxy=None) -> list[dict]:
+              oast: bool = True, proxy=None, fallback_hosts=None) -> list[dict]:
     """Stage 5: run nuclei against live hosts, parse JSONL into findings.
 
     `origins` is an optional list of dicts (each with an 'ip' key) for origin
@@ -665,7 +665,7 @@ def vuln_scan(target: str, outdir: Path, live_rows: list[dict], severity: str = 
     # Engagement scope: drop hosts outside the allow/deny rules.
     hosts = scope.for_target(target).filter_hosts(hosts)
     if not hosts:
-        hosts = [target]
+        hosts = list(fallback_hosts) if fallback_hosts else [target]
     # OAST (interactsh) is on by default; --no-oast degrades to -ni (no-interactsh).
     ni = "" if oast else " -ni"
     hosts_file = outdir / "nuclei_targets.txt"

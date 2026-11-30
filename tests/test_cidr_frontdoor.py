@@ -19,7 +19,7 @@ def spy(monkeypatch, tmp_path):
         s.seed_nets = list(nets)
         real(nets)
 
-    def fake_run(args, target, outdir, skip):
+    def fake_run(args, target, outdir, skip, spec=None):
         s.ran = True
         s.scope = scope.active()
         return 0
