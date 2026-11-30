@@ -81,7 +81,7 @@ func TestArgv(t *testing.T) {
 			t.Errorf("missing %s", f)
 		}
 	}
-	for _, f := range []string{"--timeout", "--max-param-urls", "--amass", "--nmap-full"} {
+	for _, f := range []string{"--timeout", "--max-param-urls", "--amass", "--nmap-full", "--allow-private", "--allow-public"} {
 		if slices.Contains(a, f) {
 			t.Errorf("unexpected %s in %v", f, a)
 		}

@@ -26,6 +26,9 @@ func TestArgvLegacyOptionsUnchanged(t *testing.T) {
 			Skip: []string{"cf"}, Timeout: 30, MaxParamURLs: 5, Proxy: "http://u:p@h:1"},
 			with("--amass", "--tls", "--nikto", "--nmap", "--metis", "--headi", "--noauth", "--nmap-full", "--skip", "cf", "--timeout", "30", "--max-param-urls", "5")},
 		{"nmap-full without nmap", Options{Target: "a.com", NmapFull: true}, base},
+		{"allow-private", Options{Target: "a.com", AllowPrivate: true}, with("--allow-private")},
+		{"allow-public", Options{Target: "a.com", AllowPublic: true}, with("--allow-public")},
+		{"neither allow flag", Options{Target: "a.com"}, base},
 	}
 	for _, c := range cases {
 		if got := Argv(c.o, "/d"); !slices.Equal(got, c.want) {
@@ -191,7 +194,8 @@ func maxOptions() Options {
 		ScopeAllow: []string{"a.com"}, ScopeDeny: []string{"-b.a.com"}, ScopeFile: "/s", UserAgent: "-ua",
 		RateLimit: 1.5, Retries: &two, VerifyTLS: true, NoEvidence: true, EvidenceUnredacted: true,
 		EvidenceMaxBody: 10, MaxHosts: 20, Wordlist: "/w", NucleiSeverity: "high", NucleiC: 4, NucleiTimeout: 60,
-		RefreshIPIntel: true, IPIntelOffline: true, NoTrack: true}
+		RefreshIPIntel: true, IPIntelOffline: true, NoTrack: true,
+		AllowPrivate: true, AllowPublic: true}
 }
 
 // engineProbe imports the real parser, checks every emitted flag against it,
