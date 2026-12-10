@@ -739,6 +739,40 @@ def _wafw00f_has_socks() -> bool:
         return True
 
 
+def render_reports(outdir: Path, target: str, *, subs, rows, cf, origins, findings,
+                   content, provenance, skip, duration_s, client=None, engagement=None,
+                   prepared_by=None, team=None, out_of_scope=None, evidence_index=None,
+                   run_time=None) -> int:
+    """Write FINDINGS.md, findings.json, findings.index.json and summary.html.
+
+    Pure local rendering: no network, no tool execution, no tracker/evidence/events
+    side effects. Shared by ``_finish`` and ``bounty-run report``. Returns the
+    unique finding count.
+    """
+    m = report.build_metrics(target, subs, rows, cf, origins, findings, content, duration_s, skip)
+    n_findings = report.write_findings_report(outdir, target, findings, content, origins=origins, metrics=m)
+    meta = narrative_mod.extract_nuclei_narrative(outdir)
+    narrative = {}
+    for f in findings:
+        fp = finding.fingerprint_of(f.get("template"), f.get("host"), f.get("url"))
+        narrative[fp] = narrative_mod.narrative_for(f, meta.get(fp))
+    dashboard.write_run_summary(outdir, target, findings, content, origins,
+                                run_time=run_time,
+                                target_ip=cf.get("ip"),
+                                subdomains=len(subs),
+                                live_hosts=len([r for r in rows if r['status']]),
+                                cloudflare=cf['cloudflare'],
+                                client=client, engagement=engagement,
+                                prepared_by=prepared_by, team=team,
+                                narrative=narrative,
+                                provenance=collections.Counter(provenance.values()),
+                                out_of_scope=out_of_scope,
+                                evidence_index=evidence_index,
+                                stages=[sid for sid in STAGE_IDS if sid not in skip],
+                                metrics=m)
+    return n_findings
+
+
 def _finish(args, target: str, outdir: Path, skip: set[str], st: RunState) -> int:
     """Write the final (or partial) report, summary and tracker entries."""
     # a cancel inside the origin stage leaves st.origins unmerged
@@ -756,30 +790,16 @@ def _finish(args, target: str, outdir: Path, skip: set[str], st: RunState) -> in
         store.flush()
 
     duration_s = time.monotonic() - st.start
-    m = report.build_metrics(target, subs, rows, cf, origins, findings, content, duration_s, skip)
-    n_findings = report.write_findings_report(outdir, target, findings, content, origins=origins, metrics=m)
-    meta = narrative_mod.extract_nuclei_narrative(outdir)
-    narrative = {}
-    for f in findings:
-        fp = finding.fingerprint_of(f.get("template"), f.get("host"), f.get("url"))
-        narrative[fp] = narrative_mod.narrative_for(f, meta.get(fp))
     out_of_scope = [{"target": it["value"],
                      "reason": it.get("stage") or it.get("kind") or "out of scope"}
                     for it in scope.log().items()]
-    dashboard.write_run_summary(outdir, target, findings, content, origins,
-                                run_time=time.strftime('%Y-%m-%d %H:%M:%S'),
-                                target_ip=cf.get("ip"),
-                                subdomains=len(subs),
-                                live_hosts=len([r for r in rows if r['status']]),
-                                cloudflare=cf['cloudflare'],
-                                client=args.client, engagement=args.engagement,
-                                prepared_by=args.prepared_by, team=args.team,
-                                narrative=narrative,
-                                provenance=collections.Counter(st.provenance.values()),
-                                out_of_scope=out_of_scope,
-                                evidence_index=store.index() if store is not None else None,
-                                stages=[sid for sid in STAGE_IDS if sid not in skip],
-                                metrics=m)
+    n_findings = render_reports(
+        outdir, target, subs=subs, rows=rows, cf=cf, origins=origins,
+        findings=findings, content=content, provenance=st.provenance, skip=skip,
+        duration_s=duration_s, client=args.client, engagement=args.engagement,
+        prepared_by=args.prepared_by, team=args.team, out_of_scope=out_of_scope,
+        evidence_index=store.index() if store is not None else None,
+        run_time=time.strftime('%Y-%m-%d %H:%M:%S'))
 
     print_findings_table(findings)
 
