@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from runner import events, service_map, utils
 
 # check name -> module under runner.svc_enum (implemented sub-checks only).
-REGISTRY: dict[str, str] = {"dns": "dns", "ldap": "ldap", "nfs": "nfs"}
+REGISTRY: dict[str, str] = {"dns": "dns", "ldap": "ldap", "nfs": "nfs", "smb": "smb"}
 
 # Every name the flag documents; nfs/smb land in later milestones.
 KNOWN = ("dns", "ldap", "nfs", "smb")

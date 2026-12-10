@@ -20,7 +20,7 @@ from runner import __version__, launcher, stage_registry  # noqa: E402
 
 ENTRY = ROOT / "bounty_run.py"
 BRIEF_TOOLS = {
-    "subfinder", "amass", "findomain", "dnsx", "dig", "ldapsearch", "showmount", "curl", "openssl", "nmap",
+    "subfinder", "amass", "findomain", "dnsx", "dig", "ldapsearch", "showmount", "smbclient", "curl", "openssl", "nmap",
     "wafw00f", "sslyze", "nikto", "nuclei", "ffuf", "sqlmap", "katana",
     "whatweb", "headi", "metis-autocheck", "shcheck",
 }
