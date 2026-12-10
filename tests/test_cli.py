@@ -155,3 +155,80 @@ def test_ip_target_emits_san_leads_not_probes(tmp_path):
     assert live.call_count == 1  # the seed probe only; SAN names are not probed
     leads = [f["template"] for f in st.findings if f["template"].startswith("san-lead:")]
     assert leads == ["san-lead:corp.example.com", "san-lead:a.example.org"]
+
+
+_WEB_SERVICES = [
+    {"ip": "93.184.216.34", "port": 80, "proto": "tcp", "name": "http", "tunnel": ""},
+    {"ip": "93.184.216.34", "port": 8080, "proto": "tcp", "name": "http", "tunnel": ""},
+    {"ip": "93.184.216.34", "port": 8443, "proto": "tcp", "name": "https", "tunnel": ""},
+    {"ip": "8.8.4.4", "port": 9000, "proto": "tcp", "name": "http", "tunnel": ""},
+]
+
+
+def _run_service_map_pipeline(tmp_path, services, *, nmap=True, in_scope=("93.184.216.34",)):
+    from unittest import mock
+
+    args = cli.build_parser().parse_args(
+        ["example.com", *(["--nmap"] if nmap else []), "--noauth",
+         "--skip", "panel,secret,cors,param,api,cf,origin,dork,waf,tls,nikto,content,"
+         "headers,headi,metis,ports"])
+    st = cli.RunState("example.com")
+
+    def fake_nmap(target, outdir, rows, origins, **kw):
+        (outdir / "nmap_services.json").write_text(json.dumps({"v": 1, "services": services}))
+        return []
+
+    rows = [{"host": "www.example.com", "ip": ip, "status": 200, "server": "", "cloudflare": False}
+            for ip in in_scope]
+    m = {name: mock.Mock(return_value=[]) for name in ("vuln", "tech", "noauth")}
+    with mock.patch.object(cli.stages, "live_hosts", return_value=rows), \
+         mock.patch.object(cli.stages, "subdomain_enum", return_value=["www.example.com"]), \
+         mock.patch.object(cli.nmap_scan, "nmap_scan", side_effect=fake_nmap), \
+         mock.patch.object(cli.stages, "_host_allowed", return_value=True), \
+         mock.patch.object(cli.stages, "vuln_scan", m["vuln"]), \
+         mock.patch.object(cli.tech_scan, "tech_scan", m["tech"]), \
+         mock.patch.object(cli.noauth_scan, "noauth_scan", m["noauth"]), \
+         mock.patch.object(cli, "write_summary"), mock.patch.object(cli.report, "write_findings_report"):
+        cli._pipeline(args, "example.com", tmp_path, set(args.skip.split(",")), st)
+    return st, m
+
+
+def test_nmap_web_ports_routed_to_vuln_tech_noauth(tmp_path):
+    from runner import scope
+    scope.set_active(scope.Scope("example.com"))
+    try:
+        st, m = _run_service_map_pipeline(tmp_path, _WEB_SERVICES)
+    finally:
+        scope._active = None
+    urls = ["http://93.184.216.34:8080/", "https://93.184.216.34:8443/"]
+    assert st.web_urls == urls  # 8.8.4.4 is not an IP nmap scanned -> dropped
+    assert m["vuln"].call_args.kwargs["extra_targets"] == urls
+    assert m["tech"].call_args.kwargs["extra_urls"] == urls
+    assert m["noauth"].call_args.kwargs["units"] == [
+        ("93.184.216.34", 80, False), ("93.184.216.34", 8080, False), ("93.184.216.34", 8443, True)]
+
+
+def test_service_map_explicit_deny_beats_scanned_ip(tmp_path):
+    from runner import scope
+    scope.set_active(scope.from_args("example.com", deny=["93.184.216.34"]))
+    try:
+        st, m = _run_service_map_pipeline(tmp_path, _WEB_SERVICES)
+    finally:
+        scope._active = None
+    assert st.web_urls == []
+    assert "units" not in m["noauth"].call_args.kwargs
+
+
+def test_service_map_noop_without_nmap(tmp_path):
+    st, m = _run_service_map_pipeline(tmp_path, _WEB_SERVICES, nmap=False)
+    assert st.web_urls == []
+    assert "extra_targets" not in m["vuln"].call_args.kwargs
+    assert "extra_urls" not in m["tech"].call_args.kwargs
+    assert "units" not in m["noauth"].call_args.kwargs
+
+
+def test_service_map_noop_when_no_services(tmp_path):
+    st, m = _run_service_map_pipeline(tmp_path, [])
+    assert st.web_urls == []
+    assert "extra_targets" not in m["vuln"].call_args.kwargs
+    assert "units" not in m["noauth"].call_args.kwargs

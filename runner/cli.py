@@ -37,6 +37,7 @@ from . import (
     san_feedback,
     scope,
     secret_scan,
+    service_map,
     stage_registry,
     stages,
     tech_scan,
@@ -473,6 +474,8 @@ class RunState:
     summary_written: bool = False
     # finding fingerprint -> the stage id that first produced it
     provenance: dict = field(default_factory=dict)
+    # nmap-found http(s)://ip:port/ URLs off default ports (consumed by vuln/tech/shots)
+    web_urls: list = field(default_factory=list)
 
     def __post_init__(self):
         self.subs = self.subs or [self.target]
@@ -682,11 +685,40 @@ def _pipeline(args, target: str, outdir: Path, skip: set[str], st: RunState,
         findings = (_nmap_direct if pcfg else nmap_scan.nmap_scan)(*a, **kw)
         return findings + _san_feedback()
 
+    web_units: list[tuple[str, int, bool]] = []
+
+    def _route_nmap_services() -> None:
+        """Route nmap-found web ports to vuln/tech/noauth (and later shots).
+
+        Only IPs nmap was allowed to scan (live-row IPs, confirmed origins, the
+        seed) that also pass the SSRF and scope guards are used; they are then
+        admitted into the active scope so their findings are not dropped.
+        """
+        services = service_map.read_services(outdir)
+        if not services:
+            return
+        known = {r.get("ip") for r in st.rows if r.get("ip")} | {o["ip"] for o in scan_origins} \
+            | set(seed_hosts)
+        s = scope.active() if scope.is_active() else None
+
+        def allowed(ip: str) -> bool:
+            if not stages._host_allowed(ip) or (s is not None and s.denies_host(ip)):
+                return False  # an explicit deny always wins over "nmap scanned it"
+            return s is None or s.host_allowed(ip) or ip in known
+
+        web_units.extend(service_map.web_endpoints(services, allowed))
+        st.web_urls = service_map.web_urls(services, allowed)
+        if s is not None and web_units:
+            scope.set_active(s.with_hosts(sorted({u[0] for u in web_units})))
+        if st.web_urls:
+            utils.log(f"service map: {len(st.web_urls)} extra web endpoint(s) from nmap")
+
     if ok("nmap"):
         scan("nmap", _nmap_and_san,
              target, outdir, st.rows, scan_origins, full=args.nmap_full,
              **({"naabu": True} if ok("ports") else {}))
         live = [r["host"] for r in st.rows if r["status"]] or seed_hosts or [target]
+        _route_nmap_services()
 
     host_cap = min(args.max_hosts, 20)
     if ok("waf"):
@@ -711,7 +743,8 @@ def _pipeline(args, target: str, outdir: Path, skip: set[str], st: RunState,
                 target, outdir, st.rows, severity=args.nuclei_severity,
                 concurrency=args.nuclei_c, timeout=args.nuclei_timeout,
                 origins=scan_origins, oast=stage_registry.oast_enabled(args), **pkw,
-                **({"fallback_hosts": seed_hosts} if seed_hosts else {})), "vuln"), "vuln")
+                **({"fallback_hosts": seed_hosts} if seed_hosts else {}),
+                **({"extra_targets": st.web_urls} if st.web_urls else {})), "vuln"), "vuln")
             st.findings += new
             sc.counts["findings"] = len(new)
             report.write_findings_report(outdir, target, st.findings, [], origins=st.origins)
@@ -749,12 +782,14 @@ def _pipeline(args, target: str, outdir: Path, skip: set[str], st: RunState,
     if ok("cors"):
         scan("cors", http_headers.cors_scan, target, outdir, live)
     if ok("tech"):
-        scan("tech", tech_scan.tech_scan, target, outdir, live, **pkw)
+        scan("tech", tech_scan.tech_scan, target, outdir, live, **pkw,
+             **({"extra_urls": st.web_urls} if st.web_urls else {}))
     if ok("headi"):
         scan("headi", headi_scan.headi_scan,
              target, outdir, st.rows, **pkw)
     if ok("noauth"):
-        scan("noauth", noauth_scan.noauth_scan, target, outdir, live, **pkw)
+        scan("noauth", noauth_scan.noauth_scan, target, outdir, live, **pkw,
+             **({"units": web_units} if web_units else {}))
 
 
 def _wafw00f_has_socks() -> bool:

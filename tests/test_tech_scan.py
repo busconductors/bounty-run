@@ -52,6 +52,29 @@ class TestScan(unittest.TestCase):
              mock.patch.object(tech_scan.utils, "run", side_effect=fake_run):
             return tech_scan.tech_scan("example.com", outdir, hosts=["example.com"])
 
+    def test_extra_urls_scanned_as_is(self):
+        with TemporaryDirectory() as d:
+            outdir = Path(d)
+            cmds = []
+
+            def fake_run(cmd, timeout=300):
+                cmds.append(cmd)
+                (outdir / "whatweb.json").write_text(json.dumps(WHATWEB_LOG))
+                return ""
+
+            def allowed(ip):
+                return ip != "10.0.0.1"
+
+            with mock.patch.object(tech_scan.utils, "have", return_value=True), \
+                 mock.patch.object(tech_scan, "_resolve", side_effect=lambda h: h or "93.184.216.34"), \
+                 mock.patch.object(tech_scan, "_host_allowed", side_effect=allowed), \
+                 mock.patch.object(tech_scan.utils, "log"), \
+                 mock.patch.object(tech_scan.utils, "run", side_effect=fake_run):
+                tech_scan.tech_scan("example.com", outdir, hosts=["93.184.216.34"],
+                                    extra_urls=["http://93.184.216.34:8080/", "http://10.0.0.1:8080/"])
+        self.assertIn("https://93.184.216.34 http://93.184.216.34:8080/", cmds[0])
+        self.assertNotIn("10.0.0.1", cmds[0])
+
     def test_one_finding_per_tech(self):
         with TemporaryDirectory() as d:
             findings = self._run(Path(d))

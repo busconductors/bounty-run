@@ -230,6 +230,22 @@ class VulnScanTests(unittest.TestCase):
         self.assertIn(shlex.quote(str(self.outdir / "nuclei.jsonl")), cmd)
         self.assertIn(shlex.quote(str(self.outdir / "nuclei_targets.txt")), cmd)
 
+    def test_extra_targets_are_guarded_and_appended(self):
+        from runner import scope
+        scope.set_active(scope.Scope("example.com", extra_hosts=frozenset({"8.8.8.8"})))
+        try:
+            with mock.patch.object(utils, "have", return_value=True), \
+                 mock.patch.object(utils, "run", return_value=""), \
+                 mock.patch.object(utils, "log"), \
+                 mock.patch.object(stages, "_resolve", side_effect=lambda h: h if h[0].isdigit() else "8.8.8.8"):
+                stages.vuln_scan("example.com", self.outdir, [{"host": "example.com", "status": 200}],
+                                 extra_targets=["http://8.8.8.8:8080/", "http://8.8.8.8:8080/",
+                                                "http://10.0.0.1:8080/", "http://9.9.9.9:80/"])
+        finally:
+            scope._active = None
+        lines = (self.outdir / "nuclei_targets.txt").read_text().split()
+        self.assertEqual(lines, ["example.com", "http://8.8.8.8:8080/"])
+
     def test_origin_ips_are_not_appended_as_bare_urls(self):
         # Origin IPs must NOT be added to the hostname target list — a bare IP
         # makes nuclei send SNI/Host=<ip>, which the origin cannot route.

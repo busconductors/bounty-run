@@ -377,10 +377,10 @@ def _rep_key(item):
             any(h in path.lower() for h in SENSITIVE_PATH_HINTS))
 
 
-def _scan_interface(host, port):
+def _scan_interface(host, port, ssl=None):
     """Probe every path on host:port; return a finding dict or None."""
     try:
-        return _scan_interface_inner(host, port)
+        return _scan_interface_inner(host, port, ssl)
     except (events.RunCancelled, events.StageSkipped):
         raise
     except Exception as e:  # noqa: BLE001 — one bad interface must not sink the stage
@@ -388,14 +388,14 @@ def _scan_interface(host, port):
         return None
 
 
-def _scan_interface_inner(host, port):
+def _scan_interface_inner(host, port, ssl=None):
     open_paths = []
     # Liveness gate only (not an auth gate): an unreachable "/" means a dead
     # port, so skip the other paths; a walled-but-reachable "/" still probes all.
     paths = _port_paths()
     for i, path in enumerate(paths):
         events.check_control()
-        resp = _probe(host, port, path)
+        resp = _probe(host, port, path, ssl)
         if resp is None:
             if i == 0 and path == "/":
                 return None
@@ -452,26 +452,51 @@ def _candidate_hosts(target, hosts, max_hosts):
     return out
 
 
+def _explicit_units(units):
+    """Scope-guarded, deduped ``(host, port, ssl)`` triples from caller units."""
+    out, seen = [], set()
+    for u in units or []:
+        try:
+            host, port = _norm_host(u[0]), int(u[1])
+            ssl = u[2] if len(u) > 2 else None
+        except (TypeError, ValueError, IndexError):
+            continue
+        if not host or (host, port) in seen or not _host_allowed(_resolve(host)):
+            continue
+        seen.add((host, port))
+        out.append((host, port, ssl))
+    return out
+
+
 def noauth_scan(target, outdir, hosts, max_hosts=20, ports=None, workers=4,
-                proxy=None):
-    """Find unauthenticated web interfaces; one finding per exposed host:port."""
+                proxy=None, units=None):
+    """Find unauthenticated web interfaces; one finding per exposed host:port.
+
+    ``units`` are explicit ``(host, port[, https])`` endpoints (e.g. from nmap).
+    For a host that appears in ``units`` they replace the guessed port list;
+    every other host keeps the default behaviour.
+    """
     utils.log("noauth unauthenticated-interface scan")
     try:
         targets = _candidate_hosts(target, hosts, max_hosts)
     except Exception as e:  # noqa: BLE001
         utils.warn(f"noauth host collection failed: {e} — skipping")
         return []
-    if not targets:
+    explicit = _explicit_units(units)
+    if not targets and not explicit:
         utils.warn("no routable hosts — skipping noauth scan")
         return []
 
     ports = list(ports) if ports else list(TOP10_PORTS)
-    units = [(h, p) for h in targets for p in ports]
+    covered = {h for h, _p, _s in explicit}
+    ssl_of = {(h, p): s for h, p, s in explicit}
+    units = [(h, p) for h in targets if h not in covered for p in ports]
+    units += [(h, p) for h, p, _s in explicit if (h, p) not in units]
     stage = events.current_stage() or "noauth"
     total = len(units)
     results = {}
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futures = {pool.submit(_scan_interface, h, p): (h, p) for h, p in units}
+        futures = {pool.submit(_scan_interface, h, p, ssl_of.get((h, p))): (h, p) for h, p in units}
         done = 0
         try:
             for fut in as_completed(futures):

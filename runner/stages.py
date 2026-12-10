@@ -7,6 +7,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import events, ipintel, scope, subdomains, utils
 from . import proxy as proxymod
@@ -634,8 +635,12 @@ def _emit_nuclei_finding_from_line(line: str) -> None:
 
 def vuln_scan(target: str, outdir: Path, live_rows: list[dict], severity: str = "info,low,medium,high,critical",
               concurrency: int = 25, timeout: int = 1800, origins: list[dict] = None,
-              oast: bool = True, proxy=None, fallback_hosts=None) -> list[dict]:
+              oast: bool = True, proxy=None, fallback_hosts=None,
+              extra_targets=None) -> list[dict]:
     """Stage 5: run nuclei against live hosts, parse JSONL into findings.
+
+    `extra_targets` are full http(s)://ip:port/ URLs (nmap-found web ports),
+    appended after the same SSRF guard; they never trigger the target fallback.
 
     `origins` is an optional list of dicts (each with an 'ip' key) for origin
     servers discovered behind Cloudflare.  nuclei (v3) has no static
@@ -666,6 +671,10 @@ def vuln_scan(target: str, outdir: Path, live_rows: list[dict], severity: str = 
     hosts = scope.for_target(target).filter_hosts(hosts)
     if not hosts:
         hosts = list(fallback_hosts) if fallback_hosts else [target]
+    for u in dict.fromkeys(extra_targets or []):
+        h = urlsplit(u).hostname or ""
+        if u not in hosts and _host_allowed(_resolve(h)) and scope.for_target(target).host_allowed(h):
+            hosts.append(u)
     # OAST (interactsh) is on by default; --no-oast degrades to -ni (no-interactsh).
     ni = "" if oast else " -ni"
     hosts_file = outdir / "nuclei_targets.txt"

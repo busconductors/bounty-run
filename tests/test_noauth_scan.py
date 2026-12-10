@@ -186,3 +186,43 @@ def test_noauth_planned_only_when_opted_in():
     assert "noauth" in PLANNED_STAGES(args, skip=set())
     args2 = build_parser().parse_args(["x.com"])
     assert "noauth" not in PLANNED_STAGES(args2, skip=set())
+
+
+def _record_probes(monkeypatch):
+    seen = []
+
+    def fake(host, port, path, ssl_enabled=None, timeout=5):
+        seen.append((host, port, path, ssl_enabled))
+        return None
+    monkeypatch.setattr(noauth_scan, "_probe", fake)
+    _patch_scope(monkeypatch)
+    return seen
+
+
+def test_units_replace_port_guessing_only_for_covered_hosts(monkeypatch, tmp_path):
+    seen = _record_probes(monkeypatch)
+    noauth_scan.noauth_scan("t", tmp_path, ["1.1.1.1", "other"], ports=[443],
+                            units=[("1.1.1.1", 8080, False), ("1.1.1.1", 9000, True)])
+    pairs = {(h, p) for h, p, _, _ in seen}
+    assert pairs == {("1.1.1.1", 8080), ("1.1.1.1", 9000), ("t", 443), ("other", 443)}
+    # explicit scheme is honoured
+    assert {(p, s) for h, p, _, s in seen if h == "1.1.1.1"} == {(8080, False), (9000, True)}
+
+
+def test_units_for_unlisted_host_are_added(monkeypatch, tmp_path):
+    seen = _record_probes(monkeypatch)
+    noauth_scan.noauth_scan("t", tmp_path, ["t"], ports=[443], units=[("2.2.2.2", 8443, True)])
+    assert {(h, p) for h, p, _, _ in seen} == {("t", 443), ("2.2.2.2", 8443)}
+
+
+def test_units_out_of_scope_host_dropped(monkeypatch, tmp_path):
+    seen = _record_probes(monkeypatch)
+    monkeypatch.setattr(noauth_scan, "_host_allowed", lambda ip: False)
+    noauth_scan.noauth_scan("t", tmp_path, [], ports=[443], units=[("10.0.0.1", 8080, False)])
+    assert seen == []
+
+
+def test_no_units_unchanged(monkeypatch, tmp_path):
+    seen = _record_probes(monkeypatch)
+    noauth_scan.noauth_scan("t", tmp_path, ["t"], ports=[8080])
+    assert {(h, p, s) for h, p, _, s in seen} == {("t", 8080, None)}

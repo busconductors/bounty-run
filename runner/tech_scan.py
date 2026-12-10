@@ -73,8 +73,12 @@ def _parse_whatweb_json(raw: str) -> list[dict]:
 
 
 def tech_scan(target: str, outdir: Path, hosts: list[str] | None = None,
-              timeout: int = 300, proxy=None) -> list[dict]:
-    """Fingerprint live hosts with whatweb; emit one finding per technology."""
+              timeout: int = 300, proxy=None, extra_urls: list[str] | None = None) -> list[dict]:
+    """Fingerprint live hosts with whatweb; emit one finding per technology.
+
+    ``extra_urls`` are full ``http(s)://ip:port/`` URLs (e.g. nmap-found web
+    ports) scanned as-is after the SSRF guard.
+    """
     utils.log("tech detection (whatweb)")
     if not utils.have("whatweb"):
         utils.warn("whatweb not found — skipping tech detection")
@@ -84,12 +88,14 @@ def tech_scan(target: str, outdir: Path, hosts: list[str] | None = None,
         return []
 
     live = _live_hosts(outdir, target, hosts)
-    if not live:
+    extra = [u for u in dict.fromkeys(extra_urls or [])
+             if _host_allowed(_resolve(urlsplit(u).hostname or ""))]
+    if not live and not extra:
         utils.warn("no routable hosts — skipping tech detection")
         return []
 
     log_path = Path(outdir) / "whatweb.json"
-    urls = [f"https://{h}" for h in live]
+    urls = [f"https://{h}" for h in live] + extra
     utils.run(
         f"whatweb -a 3 --log-json={log_path} {' '.join(urls)}"
         f"{proxy.cli('whatweb') if proxy is not None else ''}",
