@@ -107,6 +107,11 @@ TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec("whatweb", ("tech",), _APT.format("whatweb"),
              install_methods=(("apt", "whatweb"),), probe=("--version",),
              version_re=r"WhatWeb version " + _GENERIC),
+    # Optional screenshot fallback; Playwright (a Python package) is preferred when present.
+    ToolSpec("chromium", ("shots",), _APT.format("chromium")
+             + " (or: pip install playwright && playwright install chromium)",
+             install_methods=(("apt", "chromium"),), optional=True, probe=("--version",),
+             version_re=r"Chromium " + _GENERIC),
     # headi has no version flag, and an unknown flag on a Go CLI may do real work.
     ToolSpec("headi", ("headi",), _GO.format("mlcsec/headi"),
              install_methods=(("go", _GO_PKG.format("mlcsec/headi")),), optional=True),

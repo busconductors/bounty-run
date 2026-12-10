@@ -294,3 +294,39 @@ class TestVerdictLine(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class ScreenshotGridTests(unittest.TestCase):
+    def test_grid_embeds_pngs_as_constrained_base64(self):
+        with tempfile.TemporaryDirectory() as d:
+            shots = Path(d) / "screenshots"
+            shots.mkdir()
+            (shots / "a.example.com_443.png").write_bytes(b"\x89PNG\r\n\x1a\nDATA")
+            html = dashboard_mod._screenshots_html(Path(d))
+        self.assertIn("data:image/png;base64,", html)
+        self.assertIn("a.example.com_443", html)
+        self.assertIn("max-width", html)
+
+    def test_grid_empty_without_screenshots(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(dashboard_mod._screenshots_html(Path(d)), "")
+
+    def test_grid_skips_oversized_and_caps_count(self):
+        with tempfile.TemporaryDirectory() as d:
+            shots = Path(d) / "screenshots"
+            shots.mkdir()
+            for i in range(30):
+                (shots / f"h{i:02d}_80.png").write_bytes(b"\x89PNG")
+            (shots / "big_80.png").write_bytes(b"0" * (dashboard_mod.SHOT_MAX_BYTES + 1))
+            html = dashboard_mod._screenshots_html(Path(d))
+        self.assertEqual(html.count("<img"), dashboard_mod.SHOT_MAX_COUNT)
+        self.assertNotIn("big_80", html)
+
+    def test_summary_includes_grid(self):
+        with tempfile.TemporaryDirectory() as d:
+            shots = Path(d) / "screenshots"
+            shots.mkdir()
+            (shots / "a.example.com_443.png").write_bytes(b"\x89PNG")
+            out = write_run_summary(d, "example.com", [], [], [], run_time="t", subdomains=0,
+                                    live_hosts=0, cloudflare=False)
+            self.assertIn("a.example.com_443", out.read_text())

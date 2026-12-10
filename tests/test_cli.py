@@ -232,3 +232,56 @@ def test_service_map_noop_when_no_services(tmp_path):
     assert st.web_urls == []
     assert "extra_targets" not in m["vuln"].call_args.kwargs
     assert "units" not in m["noauth"].call_args.kwargs
+
+
+def _run_shots_pipeline(tmp_path, argv, *, services=None):
+    from unittest import mock
+
+    args = cli.build_parser().parse_args(
+        ["example.com", *argv, "--skip",
+         "panel,secret,cors,param,api,cf,origin,dork,waf,tls,nikto,content,headers,headi,metis,vuln,tech,ports"])
+    st = cli.RunState("example.com")
+
+    def fake_nmap(target, outdir, rows, origins, **kw):
+        (outdir / "nmap_services.json").write_text(json.dumps({"v": 1, "services": services or []}))
+        return []
+
+    rows = [{"host": "www.example.com", "ip": "93.184.216.34", "status": 200, "server": "",
+             "cloudflare": False, "url": "https://www.example.com/"}]
+    shots = mock.Mock(return_value=[])
+    with mock.patch.object(cli.stages, "live_hosts", return_value=rows), \
+         mock.patch.object(cli.stages, "subdomain_enum", return_value=["www.example.com"]), \
+         mock.patch.object(cli.nmap_scan, "nmap_scan", side_effect=fake_nmap), \
+         mock.patch.object(cli.stages, "_host_allowed", return_value=True), \
+         mock.patch.object(cli.screenshot_scan, "screenshot_scan", shots), \
+         mock.patch.object(cli, "write_summary"), mock.patch.object(cli.report, "write_findings_report"):
+        cli._pipeline(args, "example.com", tmp_path, set(args.skip.split(",")), st)
+    return st, shots
+
+
+def test_shots_runs_only_when_opted_in(tmp_path):
+    _, shots = _run_shots_pipeline(tmp_path, [])
+    assert not shots.called
+
+
+def test_shots_gets_rows_cap_and_flags(tmp_path):
+    _, shots = _run_shots_pipeline(tmp_path, ["--shots", "--shots-full-page", "--max-hosts", "500"])
+    assert shots.call_args.args[2][0]["host"] == "www.example.com"
+    kw = shots.call_args.kwargs
+    assert kw["max_hosts"] == 20 and kw["full_page"] is True and "extra_urls" not in kw
+
+
+def test_shots_small_max_hosts_wins(tmp_path):
+    _, shots = _run_shots_pipeline(tmp_path, ["--shots", "--max-hosts", "5"])
+    assert shots.call_args.kwargs["max_hosts"] == 5
+
+
+def test_shots_gets_nmap_web_urls(tmp_path):
+    from runner import scope
+    scope.set_active(scope.Scope("example.com"))
+    try:
+        _, shots = _run_shots_pipeline(tmp_path, ["--shots", "--nmap"], services=_WEB_SERVICES)
+    finally:
+        scope._active = None
+    assert shots.call_args.kwargs["extra_urls"] == ["http://93.184.216.34:8080/", "https://93.184.216.34:8443/"]
+

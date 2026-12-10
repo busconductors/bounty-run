@@ -6,12 +6,13 @@ from runner import stage_registry as sr
 # The exact literal that lived in cli.py before the registry.
 LEGACY_STAGE_IDS = ["subs", "panel", "live", "cf", "origin", "nmap", "waf", "dork", "tls",
                     "nikto", "vuln", "content", "api", "param", "secret", "metis",
-                    "headers", "cors", "tech", "headi", "noauth"]
-LEGACY_OPT_IN = {"nmap", "tls", "nikto", "metis", "headi", "noauth"}
+                    "headers", "cors", "tech", "headi", "noauth", "shots"]
+LEGACY_OPT_IN = {"nmap", "tls", "nikto", "metis", "headi", "noauth", "shots"}
 
 
 def _args(**kw):
-    ns = argparse.Namespace(nmap=False, tls=False, nikto=False, metis=False, headi=False, noauth=False)
+    ns = argparse.Namespace(nmap=False, tls=False, nikto=False, metis=False, headi=False, noauth=False,
+                            shots=False)
     for k, v in kw.items():
         setattr(ns, k, v)
     return ns
@@ -27,7 +28,7 @@ class TestParity:
         assert sr.STAGE_IDS == LEGACY_STAGE_IDS
 
     def test_total_stages(self):
-        assert sr.TOTAL_STAGES == 21
+        assert sr.TOTAL_STAGES == 22
 
     def test_opt_in_set_identical(self):
         assert sr.OPT_IN_STAGES == LEGACY_OPT_IN
@@ -45,12 +46,20 @@ class TestParity:
         assert sr.stage_allowed(spec, _args(naabu=True), {"ports"})[0] is False
         assert "ports" not in sr.planned(_args(nmap=True, naabu=True), set())
 
+    def test_shots_is_appended_opt_in_stage_22_after_tech(self):
+        spec = sr.SPEC["shots"]
+        assert (spec.num, spec.title, spec.tier) == (22, "WEB SCREENSHOTS", sr.Tier.ACTIVE)
+        assert spec.opt_in_flag == "shots" and spec.parent is None
+        assert sr.STAGE_IDS[-1] == "shots" and sr.STAGE_IDS.index("shots") > sr.STAGE_IDS.index("tech")
+        assert sr.stage_allowed(spec, _args(), set()) == (False, None)
+        assert sr.stage_allowed(spec, _args(shots=True), set())[0] is True
+
     def test_planned_default(self):
         args, skip = _args(), set()
         assert sr.planned(args, skip) == _legacy_planned(args, skip)
 
     def test_planned_all_opt_in(self):
-        args = _args(nmap=True, tls=True, nikto=True, metis=True, headi=True, noauth=True)
+        args = _args(nmap=True, tls=True, nikto=True, metis=True, headi=True, noauth=True, shots=True)
         skip = set()
         assert sr.planned(args, skip) == _legacy_planned(args, skip)
 

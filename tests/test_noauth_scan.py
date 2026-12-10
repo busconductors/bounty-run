@@ -174,9 +174,9 @@ def test_cancellation_propagates(monkeypatch, tmp_path):
         noauth_scan.noauth_scan("h", tmp_path, ["h", "h2"], ports=[443])
 
 
-def test_noauth_registered_optin_last():
+def test_noauth_registered_optin():
     from runner.stage_registry import OPT_IN_STAGES, STAGE_IDS
-    assert "noauth" in STAGE_IDS and STAGE_IDS[-1] == "noauth"
+    assert "noauth" in STAGE_IDS and STAGE_IDS.index("noauth") == STAGE_IDS.index("tech") + 2
     assert "noauth" in OPT_IN_STAGES
 
 

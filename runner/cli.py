@@ -36,6 +36,7 @@ from . import (
     report,
     san_feedback,
     scope,
+    screenshot_scan,
     secret_scan,
     service_map,
     stage_registry,
@@ -127,7 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="ffuf content-discovery wordlist (default: dirb/common.txt)")
     p.add_argument("--skip",
                    help="comma-separated stages to skip: subs,live,cf,origin,origin_deep,vuln,content,"
-                        "param,secret,headers,cors,tech,api,metis,headi,nmap,panel,waf,dork,tls,nikto,noauth,ports")
+                        "param,secret,headers,cors,tech,api,metis,headi,nmap,panel,waf,dork,tls,nikto,noauth,ports,shots")
     p.add_argument("--metis", action="store_true", help="also run the Metis autocheck CVE sweep (off by default)")
     p.add_argument("--headi", action="store_true",
                    help="also run the headi header-injection scan (off by default; intrusive)")
@@ -138,6 +139,11 @@ def build_parser() -> argparse.ArgumentParser:
                    help="also run the nikto web-server scan (off by default; intrusive, slow)")
     p.add_argument("--noauth", action="store_true",
                    help="probe discovered hosts for unauthenticated admin/API/debug interfaces")
+    p.add_argument("--shots", action="store_true",
+                   help="also screenshot live web hosts (headless Chromium via Playwright or "
+                        "chromium --screenshot; off by default)")
+    p.add_argument("--shots-full-page", action="store_true",
+                   help="with --shots, capture the full scrollable page instead of the viewport")
     p.add_argument("--nmap-full", action="store_true",
                    help="with --nmap, scan all 65535 ports (-p-) instead of top-1000")
     p.add_argument("--naabu", action="store_true",
@@ -790,6 +796,11 @@ def _pipeline(args, target: str, outdir: Path, skip: set[str], st: RunState,
     if ok("noauth"):
         scan("noauth", noauth_scan.noauth_scan, target, outdir, live, **pkw,
              **({"units": web_units} if web_units else {}))
+    if ok("shots"):
+        scan("shots", screenshot_scan.screenshot_scan, target, outdir, st.rows, **pkw,
+             max_hosts=min(args.max_hosts, 20),
+             full_page=getattr(args, "shots_full_page", False),
+             **({"extra_urls": st.web_urls} if st.web_urls else {}))
 
 
 def _wafw00f_has_socks() -> bool:

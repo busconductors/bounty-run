@@ -9,6 +9,7 @@ only reads those attributes / toggles visibility — it never injects attacker
 data into the DOM.
 """
 
+import base64
 import html
 from collections import Counter
 from pathlib import Path
@@ -889,6 +890,39 @@ _SUMMARY_TEMPLATE = """<!DOCTYPE html>
 """
 
 
+# Thumbnail grid limits. Pillow is not a dependency, so images are embedded as-is
+# (base64) and downscaled by CSS width only: cap count and per-file size to keep
+# summary.html small enough to open.
+SHOT_MAX_COUNT = 24
+SHOT_MAX_BYTES = 1_500_000
+
+
+def _screenshots_html(outdir) -> str:
+    """Thumbnail grid of ``<outdir>/screenshots/*.png`` ('' when there are none)."""
+    shots = sorted(Path(outdir).glob("screenshots/*.png"))
+    cells = []
+    for p in shots:
+        try:
+            if p.stat().st_size > SHOT_MAX_BYTES:
+                continue
+            data = base64.b64encode(p.read_bytes()).decode("ascii")
+        except OSError:
+            continue
+        label = esc(p.stem)
+        cells.append(
+            f'<figure style="margin:0;max-width:240px"><img alt="{label}" '
+            f'src="data:image/png;base64,{data}" '
+            'style="width:100%;max-width:240px;height:auto;border:1px solid #888"/>'
+            f'<figcaption><code>{label}</code></figcaption></figure>')
+        if len(cells) >= SHOT_MAX_COUNT:
+            break
+    if not cells:
+        return ""
+    return ('<div class=field><span class=k>Screenshots ({})</span>'
+            '<div style="display:flex;flex-wrap:wrap;gap:12px">{}</div></div>'.format(
+                len(cells), "".join(cells)))
+
+
 def _appendix_raw_panels(origins, content, cloudflare) -> str:
     """Escaped origin-exposure and discovered-content blocks for the appendix."""
     out = []
@@ -980,7 +1014,8 @@ def write_run_summary(outdir, target, findings, content, origins, *,
         + "".join(engagement_report.render_cluster(c, by_fp) for c in report.cluster(unique))
         + "".join(cards)
         + engagement_report.render_appendix(
-            provenance, _appendix_raw_panels(origins, content, cloudflare))
+            provenance, _appendix_raw_panels(origins, content, cloudflare)
+            + _screenshots_html(outdir))
     )
     doc = engagement_report.render_document(
         title=(engagement or "").strip() or "Engagement Report", body=body)

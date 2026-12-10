@@ -57,6 +57,7 @@ class TestLabels:
             "tls": "TLS/SSL issues (sslyze)",
             "nikto": "Nikto findings",
             "san": "Certificate SAN leads",
+            "shots": "Screenshots",
         }
         assert {c.key: c.label for c in categories.CATEGORIES} == expected
 
@@ -114,3 +115,10 @@ class TestBuildMetricsParity:
         assert m["TLS/SSL issues (sslyze)"] == "1"
         assert m["Nuclei findings — high"] == "2"
         assert m["Total unique findings"] == "6"
+
+
+def test_screenshot_category():
+    from runner import categories
+    cat = categories.classify("screenshot:example.com:443")
+    assert (cat.key, cat.label, cat.recon) == ("shots", "Screenshots", True)
+    assert categories.classify("screenshot").key == "nuclei"

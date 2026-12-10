@@ -159,5 +159,12 @@
     "tier": "intrusive",
     "opt_in": true,
     "parent": null
+  },
+  {
+    "id": "shots",
+    "num": 22,
+    "tier": "active",
+    "opt_in": true,
+    "parent": null
   }
 ]
