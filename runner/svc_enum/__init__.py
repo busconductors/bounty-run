@@ -20,9 +20,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from runner import events, service_map, utils
 
 # check name -> module under runner.svc_enum (implemented sub-checks only).
-REGISTRY: dict[str, str] = {"dns": "dns"}
+REGISTRY: dict[str, str] = {"dns": "dns", "ldap": "ldap"}
 
-# Every name the flag documents; ldap/nfs/smb land in later milestones.
+# Every name the flag documents; nfs/smb land in later milestones.
 KNOWN = ("dns", "ldap", "nfs", "smb")
 
 DEFAULT_TIMEOUT = 15
