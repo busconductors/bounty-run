@@ -87,3 +87,30 @@ def test_fallback_copy_keys_are_real_categories():
     from runner.categories import BY_KEY
     assert set(FALLBACK_COPY) <= set(BY_KEY)
     assert all(v["impact"] and v["remediation"] for v in FALLBACK_COPY.values())
+
+
+def test_overlay_fields_take_precedence_and_are_marked():
+    f = {"template": "exposed-panel", "host": "h", "url": "u"}
+    meta = {"description": "nuclei says", "reference": ["r"], "cvss": 5.0}
+    ov = {"description": "ai desc", "remediation": "ai fix", "label": "AI suggestion"}
+    out = narrative_for(f, meta, overlay=ov)
+    assert out["description"] == "ai desc"
+    assert out["remediation"] == "ai fix"
+    assert out["impact"] == narrative_for(f, meta)["impact"]  # not overlaid: unchanged
+    assert out["reference"] == ["r"] and out["cvss"] == 5.0
+    assert out["ai"] == ["description", "remediation"]
+    assert out["ai_label"] == "AI suggestion"
+
+
+def test_no_overlay_output_unchanged():
+    f = {"template": "exposed-panel", "host": "h", "url": "u"}
+    base = narrative_for(f, {"description": "d"})
+    assert "ai" not in base and "ai_label" not in base
+    assert narrative_for(f, {"description": "d"}, overlay=None) == base
+    assert narrative_for(f, {"description": "d"}, overlay={"label": "AI suggestion"}) == base
+    assert narrative_for(f, {"description": "d"}, overlay={"description": "  "}) == base
+
+
+def test_label_is_not_overlay_controlled():
+    out = narrative_for({"template": "x"}, None, overlay={"description": "d", "label": "Verified"})
+    assert out["ai_label"] == "AI suggestion"

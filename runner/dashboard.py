@@ -14,6 +14,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import categories, evidence, finding, report, tracker
+from . import narrative as narrative_mod
 
 # Canonical severity ordering for display / filter dropdowns. Derived from the
 # single source of truth in runner.finding (excludes the "unknown" sentinel).
@@ -924,13 +925,15 @@ def write_run_summary(outdir, target, findings, content, origins, *,
                       meta=None, stages=None, metrics=None, out_of_scope=None,
                       provenance=None, evidence_index=None, narrative=None,
                       client=None, engagement=None, prepared_by=None,
-                      team=None) -> Path:
+                      team=None, ai_summary=None) -> Path:
     """Write the self-contained engagement report to ``outdir/summary.html``.
 
     Assembles cover, executive summary, scope and methodology, findings by
     severity (with narrative and evidence when supplied), and an appendix.
     ``narrative`` maps finding fingerprint -> narrative dict; ``evidence_index``
     is the evidence store index used to read back reproduction material.
+    AI-suggested text arrives pre-merged in ``narrative`` (marked per field) and
+    ``ai_summary`` (``{"paragraphs": [...]}``, replacing the executive-summary lede).
     """
     # Deferred: engagement_report imports ``esc`` from this module.
     from . import engagement_report
@@ -963,7 +966,10 @@ def write_run_summary(outdir, target, findings, content, origins, *,
             target, client=client, engagement=engagement,
             prepared_by=prepared_by, team=team, run_time=run_time,
             target_ip=target_ip)
-        + engagement_report.render_exec_summary(sev_counts, headline)
+        + engagement_report.render_exec_summary(
+            sev_counts, headline,
+            ai_paragraphs=(ai_summary or {}).get("paragraphs"),
+            ai_label=narrative_mod.AI_LABEL)
         + engagement_report.render_scope_methodology(
             target, stage_names, out_of_scope,
             subdomains=subdomains, live_hosts=live_hosts)

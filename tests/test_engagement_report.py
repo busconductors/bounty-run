@@ -73,6 +73,32 @@ def test_exec_summary_and_scope_and_appendix():
     assert "r&lt;1&gt;" in ap and "<div>raw</div>" in ap
 
 
+def test_exec_summary_uses_ai_paragraphs_and_label():
+    s = er.render_exec_summary({"high": 1}, [{"title": "H"}],
+                               ai_paragraphs=["Para <one>", "Para two"], ai_label="AI suggestion")
+    assert "Para &lt;one&gt;" in s and "Para two" in s
+    assert "AI suggestion" in s
+    assert "across the in-scope assets" not in s
+    assert "<li>H</li>" in s
+
+
+def test_exec_summary_without_ai_unchanged():
+    assert er.render_exec_summary({"high": 1}, []) == er.render_exec_summary(
+        {"high": 1}, [], ai_paragraphs=None, ai_label=None)
+    assert "AI suggestion" not in er.render_exec_summary({"high": 1}, [])
+
+
+def test_finding_ai_fields_labelled_and_escaped():
+    nar = {"description": "d", "impact": "<script>alert(1)</script>", "remediation": "fix",
+           "ai": ["impact"], "ai_label": "AI suggestion"}
+    html = er.render_finding({"name": "n", "severity": "high"}, nar, [])
+    assert "&lt;script&gt;" in html and "<script>" not in html
+    assert html.count("AI suggestion") == 1  # only the overlaid field is labelled
+    plain = er.render_finding({"name": "n", "severity": "high"},
+                              {"description": "d", "impact": "i"}, [])
+    assert "AI suggestion" not in plain
+
+
 def test_render_document_is_self_contained():
     doc = er.render_document(title="T <1>", body="<p>hi</p>")
     assert doc.startswith("<!doctype html>") and "<p>hi</p>" in doc

@@ -160,7 +160,7 @@ def _section(num, name):
     return f"<h2 class=sec><small>Section {num}</small>{name}</h2>"
 
 
-def render_exec_summary(sev_counts, headline):
+def render_exec_summary(sev_counts, headline, ai_paragraphs=None, ai_label=None):
     counts = {s: int((sev_counts or {}).get(s, 0) or 0) for s in _SEVERITIES}
     tiles = "".join(
         f'<div class="tile sev-{s}"><b>{counts[s]}</b><span>{s}</span></div>' for s in _SEVERITIES
@@ -172,10 +172,15 @@ def render_exec_summary(sev_counts, headline):
     items = "".join(
         f"<li>{esc(h.get('title') or h.get('name') or '')}</li>" for h in (headline or [])
     )
-    lede = (
-        f"<p class=lede>{total} finding{'' if total == 1 else 's'} across the in-scope assets.</p>"
-        + (f"<div class=meth><div><div class=k>Headline findings</div><ul>{items}</ul></div></div>" if items else "")
-    )
+    paras = [p for p in (ai_paragraphs or []) if isinstance(p, str) and p.strip()]
+    if paras:
+        lede = (
+            f'<div class=meta><span class="pill">{esc(ai_label or "AI suggestion")}</span></div>'
+            + "".join(f"<p class=lede>{esc(p)}</p>" for p in paras)
+        )
+    else:
+        lede = f"<p class=lede>{total} finding{'' if total == 1 else 's'} across the in-scope assets.</p>"
+    lede += (f"<div class=meth><div><div class=k>Headline findings</div><ul>{items}</ul></div></div>" if items else "")
     return (
         _section("01", "Executive summary")
         + f"<div class=deck>{tiles}</div><div class=heat>{heat}</div>{lede}"
@@ -205,14 +210,20 @@ def render_scope_methodology(scope, stages, out_of_scope, subdomains=None, live_
     )
 
 
-def _field(label, text):
+def _field(label, text, ai_label=None):
     if not text:
         return ""
-    return f"<div class=field><span class=k>{label}</span><p>{esc(text)}</p></div>"
+    tag = f' <span class="pill">{esc(ai_label)}</span>' if ai_label else ""
+    return f"<div class=field><span class=k>{label}</span>{tag}<p>{esc(text)}</p></div>"
 
 
 def render_finding(finding, narrative, evidence):
     narrative = narrative or {}
+    ai_fields = narrative.get("ai") or []
+
+    def ai_tag(field):
+        return (narrative.get("ai_label") or "AI suggestion") if field in ai_fields else None
+
     sev = _sev(finding.get("severity"))
     name = finding.get("name") or finding.get("title") or "(untitled)"
     asset = finding.get("url") or finding.get("asset") or finding.get("host") or ""
@@ -238,10 +249,10 @@ def render_finding(finding, narrative, evidence):
     return (
         f'<div class="card sev-{sev}"><div class=chead><span class="chip sev-{sev}">{sev.upper()}</span>'
         f"<h3>{esc(name)}</h3></div><div class=cbody>{meta}{asset_html}"
-        + _field("Description", narrative.get("description"))
+        + _field("Description", narrative.get("description"), ai_tag("description"))
         + repro
-        + _field("Impact", narrative.get("impact"))
-        + _field("Remediation", narrative.get("remediation"))
+        + _field("Impact", narrative.get("impact"), ai_tag("impact"))
+        + _field("Remediation", narrative.get("remediation"), ai_tag("remediation"))
         + refs_html
         + "</div></div>"
     )

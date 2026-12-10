@@ -129,16 +129,49 @@ FALLBACK_COPY: dict[str, dict] = {
 }
 
 
-def narrative_for(finding: dict, meta: dict | None) -> dict:
+AI_LABEL = "AI suggestion"
+OVERLAY_VERSION = 1
+_AI_FIELDS = ("description", "impact", "remediation")
+
+
+def load_overlay(run_dir, name: str) -> dict | None:
+    """Read ``<run_dir>/ai/<name>`` (an optional AI overlay); None when unusable.
+
+    A missing file is silent. Unreadable JSON, a non-object payload or an
+    unknown ``v`` is ignored with a warning, so a bad overlay never breaks a report.
+    """
+    from . import utils
+
+    path = Path(run_dir) / "ai" / name
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        utils.warn(f"ignoring AI overlay {path}: unreadable or not valid JSON")
+        return None
+    if not isinstance(data, dict) or data.get("v") != OVERLAY_VERSION:
+        got = data.get("v") if isinstance(data, dict) else None
+        utils.warn(f"ignoring AI overlay {path}: unsupported version {got!r} "
+                   f"(expected {OVERLAY_VERSION})")
+        return None
+    return data
+
+
+def narrative_for(finding: dict, meta: dict | None, overlay: dict | None = None) -> dict:
     """Assemble description/impact/remediation/reference/cvss/cwe for a finding.
 
     Nuclei metadata wins where present; impact and remediation (which nuclei
     rarely supplies) fall back to the finding's category copy, then to "".
+    ``overlay`` (an optional AI-suggestion entry) takes precedence for any of
+    description/impact/remediation it supplies; those fields are listed under
+    ``ai`` and the result carries ``ai_label``. Without a usable overlay the
+    result has no ``ai`` keys.
     """
     meta = meta if isinstance(meta, dict) else {}
     template = finding.get("template") if isinstance(finding, dict) else None
     fb = FALLBACK_COPY.get(classify(template).key, {})
-    return {
+    out = {
         "description": meta.get("description") or "",
         "impact": meta.get("impact") or fb.get("impact", ""),
         "remediation": meta.get("remediation") or fb.get("remediation", ""),
@@ -146,3 +179,14 @@ def narrative_for(finding: dict, meta: dict | None) -> dict:
         "cvss": meta.get("cvss"),
         "cwe": list(meta.get("cwe") or []),
     }
+    if isinstance(overlay, dict):
+        ai = []
+        for key in _AI_FIELDS:
+            text = overlay.get(key)
+            if isinstance(text, str) and text.strip():
+                out[key] = text
+                ai.append(key)
+        if ai:
+            out["ai"] = ai
+            out["ai_label"] = AI_LABEL  # fixed: overlay content cannot rebrand itself
+    return out

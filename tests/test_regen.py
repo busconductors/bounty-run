@@ -139,3 +139,46 @@ def test_report_dispatched_from_entrypoint(run_dir):
                         str(run_dir), "--json"], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout)["ok"] is True
+
+
+def _write_ai(run_dir, name, payload):
+    (run_dir / "ai").mkdir(exist_ok=True)
+    (run_dir / "ai" / name).write_text(json.dumps(payload))
+
+
+def test_overlay_applied_and_labelled(run_dir):
+    from runner import regen
+
+    _write_ai(run_dir, "narrative.json", {"v": 1, "by_fp": {_fp(): {
+        "description": "AI wrote <i>this</i>", "label": "AI suggestion"}}})
+    _write_ai(run_dir, "summary.json", {"v": 1, "paragraphs": ["Exec para <b>1</b>", "Exec para 2"]})
+    assert regen.main([str(run_dir)]) == 0
+    html = (run_dir / "summary.html").read_text()
+    assert "AI wrote &lt;i&gt;this&lt;/i&gt;" in html
+    assert "Exec para &lt;b&gt;1&lt;/b&gt;" in html and "Exec para 2" in html
+    assert "across the in-scope assets" not in html
+    assert "AI suggestion" in html
+    assert "Admin console reachable without auth" not in html  # replaced by overlay
+
+
+def test_bad_overlay_version_ignored_with_warning(run_dir, capsys):
+    from runner import regen
+
+    before = (run_dir / "summary.html").read_bytes()
+    _write_ai(run_dir, "narrative.json", {"v": 99, "by_fp": {_fp(): {"description": "nope"}}})
+    _write_ai(run_dir, "summary.json", {"v": 99, "paragraphs": ["nope"]})
+    capsys.readouterr()
+    assert regen.main([str(run_dir)]) == 0
+    captured = capsys.readouterr()
+    assert "ignoring" in (captured.out + captured.err).lower()
+    assert (run_dir / "summary.html").read_bytes() == before
+
+
+def test_corrupt_overlay_ignored(run_dir):
+    from runner import regen
+
+    before = (run_dir / "summary.html").read_bytes()
+    (run_dir / "ai").mkdir()
+    (run_dir / "ai" / "narrative.json").write_text("{not json")
+    assert regen.main([str(run_dir)]) == 0
+    assert (run_dir / "summary.html").read_bytes() == before

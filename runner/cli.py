@@ -753,10 +753,15 @@ def render_reports(outdir: Path, target: str, *, subs, rows, cf, origins, findin
     m = report.build_metrics(target, subs, rows, cf, origins, findings, content, duration_s, skip)
     n_findings = report.write_findings_report(outdir, target, findings, content, origins=origins, metrics=m)
     meta = narrative_mod.extract_nuclei_narrative(outdir)
+    # Optional AI overlay (<outdir>/ai/); absent on ordinary runs.
+    ai_narr = narrative_mod.load_overlay(outdir, "narrative.json")
+    by_fp = ai_narr.get("by_fp") if ai_narr else None
+    by_fp = by_fp if isinstance(by_fp, dict) else {}
+    ai_summary = narrative_mod.load_overlay(outdir, "summary.json")
     narrative = {}
     for f in findings:
         fp = finding.fingerprint_of(f.get("template"), f.get("host"), f.get("url"))
-        narrative[fp] = narrative_mod.narrative_for(f, meta.get(fp))
+        narrative[fp] = narrative_mod.narrative_for(f, meta.get(fp), by_fp.get(fp))
     dashboard.write_run_summary(outdir, target, findings, content, origins,
                                 run_time=run_time,
                                 target_ip=cf.get("ip"),
@@ -770,7 +775,7 @@ def render_reports(outdir: Path, target: str, *, subs, rows, cf, origins, findin
                                 out_of_scope=out_of_scope,
                                 evidence_index=evidence_index,
                                 stages=[sid for sid in STAGE_IDS if sid not in skip],
-                                metrics=m)
+                                metrics=m, ai_summary=ai_summary)
     return n_findings
 
 
