@@ -433,20 +433,22 @@ def print_findings_table(findings: list[dict]) -> None:
 
 
 def ingest_findings(target: str, findings: list[dict]) -> int:
-    """Add deduped findings to the tracker, skipping ones already recorded.
+    """Upsert deduped findings into the tracker, keyed on fingerprint.
 
-    Returns the number added.  Never raises — DB failures are warned and swallowed.
+    Known findings only get ``last_seen``/``seen_count`` bumped.  Returns the
+    number of newly added rows.  Never raises — DB failures are warned and swallowed.
     """
     added = 0
     try:
         for f in report.dedupe(findings):
             template = f.get("template", "") or ""
             url = f.get("url", "") or ""
-            if tracker.has_finding(target, template, url):
-                continue
-            tracker.add_finding(target, f.get("name") or template,
-                                f.get("severity", "unknown"), url, template=template)
-            added += 1
+            fp = f.get("fingerprint") or finding.fingerprint_of(
+                template, f.get("host", "") or "", url)
+            if tracker.upsert_finding(target, fp, f.get("name") or template,
+                                      f.get("severity", "unknown"), url,
+                                      template=template):
+                added += 1
     except Exception as e:  # never crash a completed scan
         utils.warn(f"tracker ingest failed: {e}")
     return added

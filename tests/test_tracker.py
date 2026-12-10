@@ -18,6 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from runner import tracker  # noqa: E402
+from runner.finding import fingerprint_of  # noqa: E402
 
 
 class TrackerTestCase(unittest.TestCase):
@@ -265,6 +266,81 @@ class TestSchemaMigration(TrackerTestCase):
             self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 1)
         finally:
             conn.close()
+
+
+class TestIngestUpsert(TrackerTestCase):
+    FINDINGS = [
+        {"severity": "high", "name": "XSS", "template": "xss-1",
+         "url": "https://a.com/x", "host": "a.com"},
+        {"severity": "low", "name": "Misc", "template": "misc",
+         "url": "https://a.com/m", "host": "a.com"},
+    ]
+
+    def test_double_ingest_one_row_seen_count_two(self):
+        from runner import cli
+        self.assertEqual(cli.ingest_findings("a.com", self.FINDINGS[:1]), 1)
+        self.assertEqual(cli.ingest_findings("a.com", self.FINDINGS[:1]), 0)
+        rows = tracker.list_findings(target="a.com")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["seen_count"], 2)
+        self.assertEqual(
+            rows[0]["fingerprint"],
+            fingerprint_of("xss-1", "a.com", "https://a.com/x"),
+        )
+        self.assertGreaterEqual(rows[0]["last_seen"], rows[0]["first_seen"])
+
+    def test_status_bounty_notes_preserved_across_reingest(self):
+        from runner import cli
+        cli.ingest_findings("a.com", self.FINDINGS)
+        fid = tracker.list_findings()[0]["id"]
+        tracker.update_finding(fid, status="paid", bounty=900.0, notes="hello")
+        cli.ingest_findings("a.com", self.FINDINGS)
+        row = [r for r in tracker.list_findings() if r["id"] == fid][0]
+        self.assertEqual(row["status"], "paid")
+        self.assertEqual(row["bounty"], 900.0)
+        self.assertEqual(row["notes"], "hello")
+        self.assertEqual(row["seen_count"], 2)
+
+    def test_same_fingerprint_other_target_is_separate_row(self):
+        from runner import cli
+        cli.ingest_findings("a.com", self.FINDINGS[:1])
+        cli.ingest_findings("b.com", self.FINDINGS[:1])
+        self.assertEqual(len(tracker.list_findings()), 2)
+
+    def test_ingest_does_not_use_has_finding(self):
+        from unittest import mock
+
+        from runner import cli
+        with mock.patch.object(tracker, "has_finding", side_effect=AssertionError):
+            self.assertEqual(cli.ingest_findings("a.com", self.FINDINGS), 2)
+
+    def test_legacy_row_adopted_on_ingest(self):
+        from runner import cli
+        conn = sqlite3.connect(str(tracker.DEFAULT_DB))
+        conn.executescript(_V0_SCHEMA)
+        conn.execute("INSERT INTO targets (id, domain, created) VALUES (1, 'a.com', 't0')")
+        conn.execute(
+            "INSERT INTO findings (target_id, title, severity, url, template, "
+            "status, bounty, notes, created) VALUES (1, 'XSS', 'high', "
+            "'https://a.com/x', 'xss-1', 'reported', 75, 'mine', '2020-01-01T00:00:00')"
+        )
+        conn.commit()
+        conn.close()
+        self.assertEqual(cli.ingest_findings("a.com", self.FINDINGS[:1]), 0)
+        rows = tracker.list_findings()
+        self.assertEqual(len(rows), 1)
+        r = rows[0]
+        self.assertEqual(
+            r["fingerprint"], fingerprint_of("xss-1", "a.com", "https://a.com/x"))
+        self.assertEqual(r["status"], "reported")
+        self.assertEqual(r["bounty"], 75.0)
+        self.assertEqual(r["notes"], "mine")
+        self.assertEqual(r["seen_count"], 2)
+        self.assertEqual(r["first_seen"], "2020-01-01T00:00:00")
+
+    def test_has_finding_still_public(self):
+        tracker.add_finding("a.com", "XSS", "high", "u", template="t")
+        self.assertTrue(tracker.has_finding("a.com", "t", "u"))
 
 
 if __name__ == "__main__":

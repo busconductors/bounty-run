@@ -137,15 +137,13 @@ class IngestTests(unittest.TestCase):
         self.assertEqual(by_tpl["misc"]["title"], "misc")
         self.assertEqual(by_tpl["misc"]["severity"], "unknown")
 
-    def test_has_finding_true_prevents_add(self):
-        with mock.patch.object(tracker, "has_finding", return_value=True), \
-             mock.patch.object(tracker, "add_finding") as add:
+    def test_known_fingerprint_is_not_counted_as_added(self):
+        with mock.patch.object(tracker, "upsert_finding", return_value=False):
             self.assertEqual(cli.ingest_findings("example.com", self.FINDINGS), 0)
-        add.assert_not_called()
 
     def test_db_failure_warns_not_crashes(self):
         buf = io.StringIO()
-        with mock.patch.object(tracker, "has_finding", side_effect=RuntimeError("db locked")), \
+        with mock.patch.object(tracker, "upsert_finding", side_effect=RuntimeError("db locked")), \
              redirect_stdout(buf):
             self.assertEqual(cli.ingest_findings("example.com", self.FINDINGS), 0)
         self.assertIn("tracker ingest failed", buf.getvalue())

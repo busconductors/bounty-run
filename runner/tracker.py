@@ -160,6 +160,51 @@ def add_finding(target, title, severity, url, template="", status="new",
         conn.close()
 
 
+def upsert_finding(target, fingerprint, title, severity, url, template="") -> bool:
+    """Record a finding keyed on ``(target, fingerprint)``.
+
+    A new fingerprint inserts a row; a known one only bumps ``last_seen`` and
+    ``seen_count`` (``status``/``bounty``/``notes`` are never touched).
+    A legacy row (NULL fingerprint) for the same target/template/url is adopted
+    instead of duplicated.  Returns True when a new row was inserted.
+    """
+    conn = get_db()
+    try:
+        tid = _resolve_target_id(conn, target)
+        existed = conn.execute(
+            "SELECT 1 FROM findings WHERE target_id = ? AND fingerprint = ?",
+            (tid, fingerprint),
+        ).fetchone() is not None
+        now = _now()
+        if not existed:
+            legacy = conn.execute(
+                "SELECT id FROM findings WHERE target_id = ? AND fingerprint IS NULL "
+                "AND template = ? AND url = ? ORDER BY id LIMIT 1",
+                (tid, template, url),
+            ).fetchone()
+            if legacy:
+                conn.execute(
+                    "UPDATE findings SET fingerprint = ?, last_seen = ?, "
+                    "seen_count = COALESCE(seen_count, 1) + 1 WHERE id = ?",
+                    (fingerprint, now, legacy["id"]),
+                )
+                conn.commit()
+                return False
+        conn.execute(
+            "INSERT INTO findings (target_id, title, severity, url, template, "
+            "created, fingerprint, first_seen, last_seen, seen_count) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1) "
+            "ON CONFLICT(target_id, fingerprint) WHERE fingerprint IS NOT NULL "
+            "DO UPDATE SET last_seen = excluded.last_seen, "
+            "seen_count = seen_count + 1",
+            (tid, title, severity, url, template, now, fingerprint, now, now),
+        )
+        conn.commit()
+        return not existed
+    finally:
+        conn.close()
+
+
 def list_findings(target=None, status=None) -> list[dict]:
     """List findings, optionally filtered by target domain and/or status."""
     conn = get_db()
