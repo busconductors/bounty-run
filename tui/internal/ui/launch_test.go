@@ -516,3 +516,16 @@ func TestLaunchForwardsCIDRTarget(t *testing.T) {
 		t.Fatalf("Target = %q, want the CIDR unchanged", o.Target)
 	}
 }
+
+func TestApplyTogglesNaabu(t *testing.T) {
+	var o engine.Options
+	applyToggles(&o, []string{"nmap", "naabu"})
+	if !o.Naabu || !o.Nmap || slices.Contains(o.Skip, "naabu") {
+		t.Errorf("naabu toggle: %+v", o)
+	}
+	o = engine.Options{}
+	applyToggles(&o, []string{"nmap"})
+	if o.Naabu || slices.Contains(o.Skip, "naabu") {
+		t.Errorf("naabu off: %+v", o)
+	}
+}

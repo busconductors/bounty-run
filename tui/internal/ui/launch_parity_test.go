@@ -29,8 +29,8 @@ func loadStageFixture(t *testing.T) []fixtureStage {
 }
 
 // nonStageToggles are toggle/flag tokens that are not top-level stages:
-// modifier and authorization flags, and the origin_deep sub-step.
-var nonStageToggles = []string{"amass", "nmap-full", "allow-private", "allow-public", "origin_deep"}
+// modifier and authorization flags, and the origin_deep sub-step (naabu is the opt-in flag of the ports child stage).
+var nonStageToggles = []string{"amass", "nmap-full", "naabu", "allow-private", "allow-public", "origin_deep"}
 
 func TestStageListsMatchContractFixture(t *testing.T) {
 	rows := loadStageFixture(t)

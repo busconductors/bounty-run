@@ -26,6 +26,8 @@ func TestArgvLegacyOptionsUnchanged(t *testing.T) {
 			Skip: []string{"cf"}, Timeout: 30, MaxParamURLs: 5, Proxy: "http://u:p@h:1"},
 			with("--amass", "--tls", "--nikto", "--nmap", "--metis", "--headi", "--noauth", "--nmap-full", "--skip", "cf", "--timeout", "30", "--max-param-urls", "5")},
 		{"nmap-full without nmap", Options{Target: "a.com", NmapFull: true}, base},
+		{"naabu without nmap", Options{Target: "a.com", Naabu: true}, base},
+		{"naabu with nmap", Options{Target: "a.com", Nmap: true, Naabu: true}, with("--nmap", "--naabu")},
 		{"allow-private", Options{Target: "a.com", AllowPrivate: true}, with("--allow-private")},
 		{"allow-public", Options{Target: "a.com", AllowPublic: true}, with("--allow-public")},
 		{"neither allow flag", Options{Target: "a.com"}, base},

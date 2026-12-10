@@ -31,7 +31,7 @@ func loadStageFixture(t *testing.T) []fixtureStage {
 // nonStageFlags are bool Argv flags that are not pipeline stages: modifier,
 // authorization and engine-tuning switches.
 var nonStageFlags = []string{
-	"amass", "nmap-full", "allow-private", "allow-public", "findomain",
+	"amass", "nmap-full", "naabu", "allow-private", "allow-public", "findomain",
 	"no-subs-cache", "no-oast", "verify-tls", "no-evidence", "evidence-unredacted",
 	"refresh-ipintel", "ipintel-offline", "no-track",
 }

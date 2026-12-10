@@ -24,7 +24,7 @@ var stageIDs = []string{"subs", "panel", "live", "cf", "origin", "nmap", "waf", 
 	"vuln", "content", "api", "param", "secret", "metis", "headers", "cors", "tech", "headi", "noauth"}
 
 // stageToggle is one row of the Custom list: an engine stage, a sub-step
-// (origin_deep, a --skip token) or a modifier flag (amass, nmap-full).
+// (origin_deep, a --skip token) or a modifier flag (amass, nmap-full, naabu).
 type stageToggle struct{ id, hint string }
 
 // toggles is the Custom list, in pipeline order. Every id is a --skip token,
@@ -41,6 +41,7 @@ var toggles = []stageToggle{
 	{"origin_deep", "extended origin hunt"},
 	{"nmap", "nmap top-1000 · intrusive"},
 	{"nmap-full", "all 65535 ports · multi-hour"},
+	{"naabu", "naabu fast port discovery first · needs naabu"},
 	{"waf", "WAF fingerprint"},
 	{"dork", "search dorks · passive"},
 	{"tls", "sslyze · ~1 min/host"},
@@ -62,7 +63,7 @@ var toggles = []stageToggle{
 
 // optInFlags are toggles that turn on an engine flag instead of being skipped
 // when off; the engine leaves them off by default.
-var optInFlags = map[string]bool{"amass": true, "nmap-full": true, "nmap": true, "tls": true,
+var optInFlags = map[string]bool{"amass": true, "nmap-full": true, "naabu": true, "nmap": true, "tls": true,
 	"nikto": true, "metis": true, "headi": true, "noauth": true, "allow-private": true, "allow-public": true}
 
 type preset struct {
@@ -109,6 +110,7 @@ func presetByID(id string) preset {
 func applyToggles(o *engine.Options, on []string) {
 	enabled := func(id string) bool { return slices.Contains(on, id) }
 	o.Amass, o.Nmap, o.NmapFull = enabled("amass"), enabled("nmap"), enabled("nmap-full")
+	o.Naabu = enabled("naabu")
 	o.TLS, o.Nikto, o.Metis, o.Headi = enabled("tls"), enabled("nikto"), enabled("metis"), enabled("headi")
 	o.Noauth = enabled("noauth")
 	o.AllowPrivate, o.AllowPublic = enabled("allow-private"), enabled("allow-public")

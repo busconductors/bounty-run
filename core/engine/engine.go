@@ -29,6 +29,7 @@ type Options struct {
 	Target                                        string
 	Amass, TLS, Nikto, Nmap, Metis, Headi, Noauth bool
 	NmapFull                                      bool // --nmap-full: all ports; only with Nmap
+	Naabu                                         bool // --naabu: naabu port discovery; only with Nmap
 	// AllowPrivate/AllowPublic are authorization flags for ip/cidr seeds, not
 	// stages: they belong to no preset.
 	AllowPrivate, AllowPublic bool // --allow-private / --allow-public
@@ -152,7 +153,7 @@ func Argv(o Options, dir string) []string {
 	for _, f := range []struct {
 		on   bool
 		flag string
-	}{{o.Amass, "--amass"}, {o.TLS, "--tls"}, {o.Nikto, "--nikto"}, {o.Nmap, "--nmap"}, {o.Metis, "--metis"}, {o.Headi, "--headi"}, {o.Noauth, "--noauth"}, {o.Nmap && o.NmapFull, "--nmap-full"}, {o.AllowPrivate, "--allow-private"}, {o.AllowPublic, "--allow-public"}} {
+	}{{o.Amass, "--amass"}, {o.TLS, "--tls"}, {o.Nikto, "--nikto"}, {o.Nmap, "--nmap"}, {o.Metis, "--metis"}, {o.Headi, "--headi"}, {o.Noauth, "--noauth"}, {o.Nmap && o.NmapFull, "--nmap-full"}, {o.Nmap && o.Naabu, "--naabu"}, {o.AllowPrivate, "--allow-private"}, {o.AllowPublic, "--allow-public"}} {
 		if f.on {
 			a = append(a, f.flag)
 		}

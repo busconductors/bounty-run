@@ -123,6 +123,15 @@ func TestArgvNmapFullNeedsNmap(t *testing.T) {
 	}
 }
 
+func TestArgvNaabuNeedsNmap(t *testing.T) {
+	if a := Argv(Options{Target: "a.com", Naabu: true}, "/d"); slices.Contains(a, "--naabu") {
+		t.Errorf("--naabu without --nmap: %v", a)
+	}
+	if a := Argv(Options{Target: "a.com", Nmap: true, Naabu: true}, "/d"); !slices.Contains(a, "--naabu") {
+		t.Errorf("--naabu with --nmap missing: %v", a)
+	}
+}
+
 func killOnCleanup(t *testing.T, pid int) {
 	t.Cleanup(func() { _ = syscall.Kill(-pid, syscall.SIGKILL); _ = syscall.Kill(pid, syscall.SIGKILL) })
 }
