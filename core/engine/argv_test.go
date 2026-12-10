@@ -27,6 +27,7 @@ func TestArgvLegacyOptionsUnchanged(t *testing.T) {
 			with("--amass", "--tls", "--nikto", "--nmap", "--metis", "--headi", "--noauth", "--nmap-full", "--skip", "cf", "--timeout", "30", "--max-param-urls", "5")},
 		{"nmap-full without nmap", Options{Target: "a.com", NmapFull: true}, base},
 		{"shots", Options{Target: "a.com", Shots: true}, with("--shots")},
+		{"svcenum", Options{Target: "a.com", Svcenum: true}, with("--svcenum")},
 		{"naabu without nmap", Options{Target: "a.com", Naabu: true}, base},
 		{"naabu with nmap", Options{Target: "a.com", Nmap: true, Naabu: true}, with("--nmap", "--naabu")},
 		{"allow-private", Options{Target: "a.com", AllowPrivate: true}, with("--allow-private")},

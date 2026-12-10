@@ -542,3 +542,16 @@ func TestApplyTogglesShots(t *testing.T) {
 		t.Errorf("shots off: %+v", o)
 	}
 }
+
+func TestApplyTogglesSvcenum(t *testing.T) {
+	var o engine.Options
+	applyToggles(&o, []string{"svcenum"})
+	if !o.Svcenum || slices.Contains(o.Skip, "svcenum") {
+		t.Errorf("svcenum on: %+v", o)
+	}
+	o = engine.Options{}
+	applyToggles(&o, nil)
+	if o.Svcenum || slices.Contains(o.Skip, "svcenum") {
+		t.Errorf("svcenum off: %+v", o)
+	}
+}

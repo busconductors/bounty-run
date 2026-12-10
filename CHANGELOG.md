@@ -8,6 +8,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - **web screenshots (`shots`, stage 22, opt-in)** — `--shots` captures a 1366x768 viewport PNG per live web host and per nmap-found web port (capped at 20) into `screenshots/<host>_<port>.png`, with one `screenshot:<host>:<port>` info finding each, evidence-linked, and a thumbnail grid in the report. Uses Playwright when installed (optional, never required), else `chromium --headless --screenshot`; skipped when neither is present. `--shots-full-page` captures the full page. Included in the Deep preset and the TUI stage list.
+- **service enumeration (`svcenum`, stage 23, opt-in, intrusive)** — `--svcenum` runs read-only service checks; `--svcenum-checks dns,ldap,nfs,smb` selects sub-checks (default: all available; unknown or not-yet-implemented names are ignored with a warning). The DNS check resolves the target's own NS records with `dig` and reports `svc:dns:axfr` (high, zone transfer attempted only for the target zone against its own name servers), `svc:dns:open-resolver` (medium) and `svc:dns:version-bind` (info). A missing `dig` skips only that check; with no name servers and no nmap services the stage is skipped. Included in the Deep preset and the TUI stage list.
 
 ## [1.7.0] - 2026-12-10
 
