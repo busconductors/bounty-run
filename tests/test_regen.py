@@ -82,3 +82,60 @@ def test_run_state_redacts_credentials(run_dir):
     assert "s3cret" not in raw
     assert "u:p@" not in raw
     assert json.loads(raw)["flags_redacted"]["proxy"] == "http://proxy:8080"
+
+
+def _snapshot(run_dir):
+    return {n: (run_dir / n).read_bytes() for n in FILES}
+
+
+def test_report_regenerates_byte_identical(run_dir, capsys):
+    from runner import regen
+
+    before = _snapshot(run_dir)
+    for n in FILES:
+        (run_dir / n).unlink()
+    assert regen.main([str(run_dir)]) == 0
+    assert _snapshot(run_dir) == before
+
+
+def test_report_needs_no_network_or_tools(run_dir, monkeypatch):
+    import socket
+    import subprocess
+
+    from runner import regen
+
+    def boom(*a, **k):
+        raise AssertionError("network/tool use during regen")
+
+    monkeypatch.setattr(socket.socket, "connect", boom)
+    monkeypatch.setattr(subprocess, "Popen", boom)
+    assert regen.main([str(run_dir)]) == 0
+
+
+def test_report_missing_state_exits_2(tmp_path, capsys):
+    from runner import regen
+
+    (tmp_path / "old").mkdir()
+    assert regen.main([str(tmp_path / "old")]) == 2
+    assert "run predates report regeneration" in capsys.readouterr().err
+
+
+def test_report_json_output_shape(run_dir, capsys):
+    from runner import regen
+
+    assert regen.main([str(run_dir), "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["ok"] is True
+    assert sorted(p.rsplit("/", 1)[-1] for p in out["outputs"]) == sorted(FILES)
+
+
+def test_report_dispatched_from_entrypoint(run_dir):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    r = subprocess.run([sys.executable, str(root / "bounty_run.py"), "report",
+                        str(run_dir), "--json"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)["ok"] is True
