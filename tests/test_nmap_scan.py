@@ -1,5 +1,6 @@
 """Tests for runner/nmap_scan.py (Phase 8)."""
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
@@ -241,6 +242,92 @@ class TestNmapScan(unittest.TestCase):
                  mock.patch.object(nmap_scan.utils, "run", side_effect=fake_run):
                 findings = nmap_scan.nmap_scan("example.com", outdir, rows)
         self.assertEqual(findings, [])
+
+
+NSE_FIXTURE = Path(__file__).parent / "fixtures" / "nmap_nse.xml"
+NSE_IP = "93.184.216.34"
+
+# Fingerprints computed from template/host/url BEFORE the evidence change.
+PRE_CHANGE_FINGERPRINTS = {
+    "nmap:80/tcp": "e400350ab6ae",
+    "nmap:443/tcp": "10ec508e923c",
+    "nmap:445/tcp": "901d1ac34626",
+    "nmap:22/tcp": "b374a78a6581",
+}
+
+
+def _nse_services():
+    root = ET.fromstring(NSE_FIXTURE.read_text())
+    return {s["port"]: s for s in nmap_scan._parse_services(root)}
+
+
+class TestNseParsing(unittest.TestCase):
+    def test_http_title(self):
+        svc = _nse_services()
+        self.assertEqual(svc[80]["http_title"], "Admin")
+        self.assertEqual(svc[443]["http_title"], "Admin Console")
+
+    def test_ssl_cert_structured(self):
+        cert = _nse_services()[443]["cert"]
+        self.assertEqual(cert["cn"], "x.example.com")
+        self.assertEqual(cert["sans"], ["x.example.com", "a.example.com", "b.example.com"])
+        self.assertEqual(cert["not_after"], "2027-01-01T00:00:00")
+
+    def test_ssl_cert_text_fallback(self):
+        port = ET.fromstring(
+            '<port protocol="tcp" portid="8443"><state state="open"/>'
+            '<service name="https" tunnel="ssl"/>'
+            '<script id="ssl-cert" output="Subject: commonName=t.example.org/organizationName=T\n'
+            'Subject Alternative Name: DNS:t.example.org, DNS:u.example.org, IP Address:1.2.3.4\n'
+            'Not valid before: 2026-01-01T00:00:00\nNot valid after:  2027-02-02T10:00:00"/></port>')
+        cert = nmap_scan._service_record("1.1.1.1", port)["cert"]
+        self.assertEqual(cert["cn"], "t.example.org")
+        self.assertEqual(cert["sans"], ["t.example.org", "u.example.org"])
+        self.assertEqual(cert["not_after"], "2027-02-02T10:00:00")
+
+    def test_smb_os_discovery(self):
+        smb = _nse_services()[445]["smb"]
+        self.assertEqual(smb, {"os": "Windows Server 2019 Standard 17763",
+                               "computer": "FILESRV", "domain": "corp.example.com"})
+
+    def test_smb_text_fallback(self):
+        port = ET.fromstring(
+            '<port protocol="tcp" portid="445"><state state="open"/><service name="microsoft-ds"/>'
+            '<script id="smb-os-discovery" output="&#10;  OS: Windows 10 (Windows 10 6.3)&#10;'
+            '  Computer name: BOX&#10;  Domain name: lab.local&#10;"/></port>')
+        smb = nmap_scan._service_record("1.1.1.1", port)["smb"]
+        self.assertEqual(smb, {"os": "Windows 10 (Windows 10 6.3)",
+                               "computer": "BOX", "domain": "lab.local"})
+
+    def test_os_match_best(self):
+        svc = _nse_services()
+        self.assertEqual(svc[22]["os_match"], {"name": "Linux 5.4", "accuracy": 96})
+
+    def test_absent_scripts_give_absent_keys(self):
+        rec = _nse_services()[22]
+        for k in ("http_title", "cert", "smb"):
+            self.assertNotIn(k, rec)
+        self.assertEqual((rec["name"], rec["product"], rec["version"], rec["tunnel"]),
+                         ("ssh", "OpenSSH", "8.9p1", ""))
+        self.assertEqual((rec["ip"], rec["proto"]), (NSE_IP, "tcp"))
+
+    def test_missing_service_element_tolerated(self):
+        port = ET.fromstring('<port protocol="tcp" portid="9"><state state="open"/></port>')
+        rec = nmap_scan._service_record("1.1.1.1", port)
+        self.assertEqual(rec["name"], "")
+        self.assertEqual(rec["port"], 9)
+
+    def test_malformed_script_skipped_with_warning(self):
+        port = ET.fromstring(
+            '<port protocol="tcp" portid="443"><state state="open"/><service name="https"/>'
+            '<script id="ssl-cert"><table key="subject"><elem/></table><table><table/></table></script>'
+            '<script id="http-title"/></port>')
+        with mock.patch.object(nmap_scan.utils, "warn") as w:
+            rec = nmap_scan._service_record("1.1.1.1", port)
+        self.assertEqual(rec["name"], "https")
+        self.assertNotIn("http_title", rec)
+        self.assertNotIn("cert", rec)
+        self.assertTrue(w.called)
 
 
 if __name__ == "__main__":

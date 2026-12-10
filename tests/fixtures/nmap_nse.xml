@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<nmaprun>
+  <host>
+    <address addr="93.184.216.34" addrtype="ipv4"/>
+    <ports>
+      <port protocol="tcp" portid="80">
+        <state state="open"/>
+        <service name="http" product="nginx" version="1.25"/>
+        <script id="http-title" output="Admin"/>
+      </port>
+      <port protocol="tcp" portid="443">
+        <state state="open"/>
+        <service name="http" product="nginx" version="1.25" tunnel="ssl"/>
+        <script id="http-title" output="Admin Console"/>
+        <script id="ssl-cert" output="Subject: commonName=x.example.com&#10;Subject Alternative Name: DNS:x.example.com, DNS:a.example.com, DNS:b.example.com&#10;Not valid after:  2027-01-01T00:00:00">
+          <table key="subject"><elem key="commonName">x.example.com</elem></table>
+          <table key="extensions">
+            <table>
+              <elem key="name">X509v3 Subject Alternative Name</elem>
+              <elem key="value">DNS:x.example.com, DNS:a.example.com, DNS:b.example.com</elem>
+            </table>
+          </table>
+          <table key="validity"><elem key="notBefore">2026-01-01T00:00:00</elem><elem key="notAfter">2027-01-01T00:00:00</elem></table>
+        </script>
+      </port>
+      <port protocol="tcp" portid="445">
+        <state state="open"/>
+        <service name="microsoft-ds"/>
+        <script id="smb-os-discovery" output="OS: Windows Server 2019">
+          <elem key="os">Windows Server 2019 Standard 17763</elem>
+          <elem key="computer_name">FILESRV</elem>
+          <elem key="domain_name">corp.example.com</elem>
+        </script>
+      </port>
+      <port protocol="tcp" portid="22">
+        <state state="open"/>
+        <service name="ssh" product="OpenSSH" version="8.9p1"/>
+      </port>
+    </ports>
+    <os>
+      <osmatch name="Linux 5.4" accuracy="96"/>
+      <osmatch name="Linux 4.x" accuracy="90"/>
+    </os>
+  </host>
+</nmaprun>

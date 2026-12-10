@@ -18,6 +18,7 @@ Flow:
     from runner.nmap_scan import nmap_scan
     findings = nmap_scan("example.com", outdir, rows, origins)
 """
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -203,3 +204,131 @@ def _port_finding(ip: str, port: ET.Element) -> tuple[dict, str]:
     }
     raw = f"{ip}:{portid}/{proto} {name} {version}".rstrip()
     return finding, raw
+
+
+_SAN_DNS_RE = re.compile(r"DNS:\s*([^,\s]+)")
+
+
+def _elem_text(node: ET.Element | None, key: str) -> str:
+    """Text of the direct `<elem key=...>` child of `node` (or '')."""
+    if node is None:
+        return ""
+    for e in node.findall("elem"):
+        if e.get("key") == key:
+            return (e.text or "").strip()
+    return ""
+
+
+def _parse_http_title(script: ET.Element) -> str:
+    out = (script.get("output") or "").strip()
+    return out.splitlines()[0].strip() if out else ""
+
+
+def _parse_ssl_cert(script: ET.Element) -> dict:
+    """cn / SAN DNS names / notAfter from structured tables, else `output=` text."""
+    cn = _elem_text(script.find("table[@key='subject']"), "commonName")
+    not_after = _elem_text(script.find("table[@key='validity']"), "notAfter")
+    sans: list[str] = []
+    ext = script.find("table[@key='extensions']")
+    if ext is not None:
+        for t in ext.findall("table"):
+            if "subject alternative name" in _elem_text(t, "name").lower():
+                sans = _SAN_DNS_RE.findall(_elem_text(t, "value"))
+    out = script.get("output") or ""
+    if not cn:
+        m = re.search(r"commonName=([^/\n,]+)", out)
+        cn = m.group(1).strip() if m else ""
+    if not sans:
+        m = re.search(r"Subject Alternative Name:([^\n]*)", out)
+        sans = _SAN_DNS_RE.findall(m.group(1)) if m else []
+    if not not_after:
+        m = re.search(r"Not valid after:\s*(\S+)", out)
+        not_after = m.group(1) if m else ""
+    if not (cn or sans or not_after):
+        return {}
+    return {"cn": cn, "sans": sans, "not_after": not_after}
+
+
+def _parse_smb(script: ET.Element) -> dict:
+    os_, comp, dom = (_elem_text(script, "os"), _elem_text(script, "computer_name"),
+                      _elem_text(script, "domain_name"))
+    out = script.get("output") or ""
+    for cur, label in ((os_, "OS"), (comp, "Computer name"), (dom, "Domain name")):
+        if not cur:
+            m = re.search(rf"^\s*{label}:\s*(.+?)\s*$", out, re.M)
+            val = m.group(1) if m else ""
+            if label == "OS":
+                os_ = val
+            elif label == "Computer name":
+                comp = val
+            else:
+                dom = val
+    if not (os_ or comp or dom):
+        return {}
+    return {"os": os_, "computer": comp, "domain": dom}
+
+
+def _service_record(ip: str, port: ET.Element,
+                    os_match: dict | None = None) -> dict:
+    """One `nmap_services.json` record from a `<port>`; absent data -> absent keys."""
+    svc = port.find("service")
+
+    def attr(k: str) -> str:
+        return (svc.get(k) or "") if svc is not None else ""
+
+    try:
+        portnum: int | str = int(port.get("portid", ""))
+    except ValueError:
+        portnum = port.get("portid", "")
+    rec: dict = {"ip": ip, "port": portnum, "proto": port.get("protocol", ""),
+                 "name": attr("name"), "tunnel": attr("tunnel"),
+                 "product": attr("product"), "version": attr("version")}
+    parsers = {"http-title": ("http_title", _parse_http_title),
+               "ssl-cert": ("cert", _parse_ssl_cert),
+               "smb-os-discovery": ("smb", _parse_smb)}
+    for script in port.findall("script"):
+        entry = parsers.get(script.get("id", ""))
+        if entry is None:
+            continue
+        key, fn = entry
+        try:
+            val = fn(script)
+        except Exception as e:  # noqa: BLE001 - never fail the stage on odd NSE output
+            utils.warn(f"nmap: skipping malformed {script.get('id')} on {ip}:{rec['port']}: {e}")
+            continue
+        if val:
+            rec[key] = val
+        elif key != "http_title":
+            utils.warn(f"nmap: skipping empty/malformed {script.get('id')} on {ip}:{rec['port']}")
+    if os_match:
+        rec["os_match"] = os_match
+    return rec
+
+
+def _host_os_match(host: ET.Element) -> dict | None:
+    """Best `<os><osmatch>` (first listed) as {name, accuracy}, or None."""
+    om = host.find("os/osmatch")
+    if om is None or not om.get("name"):
+        return None
+    try:
+        acc = int(om.get("accuracy", ""))
+    except ValueError:
+        acc = 0
+    return {"name": om.get("name", ""), "accuracy": acc}
+
+
+def _parse_services(root: ET.Element) -> list[dict]:
+    """Service records for every open port in the nmap XML tree."""
+    out: list[dict] = []
+    for host in root.findall("host"):
+        ip = _host_ip(host)
+        ports = host.find("ports")
+        if ports is None:
+            continue
+        osm = _host_os_match(host)
+        for port in ports.findall("port"):
+            state = port.find("state")
+            if state is None or state.get("state") != "open":
+                continue
+            out.append(_service_record(ip, port, osm))
+    return out
