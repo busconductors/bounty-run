@@ -34,6 +34,7 @@ from . import (
     proxy,
     regen,
     report,
+    san_feedback,
     scope,
     secret_scan,
     stage_registry,
@@ -646,9 +647,36 @@ def _pipeline(args, target: str, outdir: Path, skip: set[str], st: RunState,
         utils.warn("nmap: runs DIRECT, not through --proxy (out of scope)")
         return nmap_scan.nmap_scan(*a, **kw)
 
+    def _san_feedback() -> None:
+        """Probe new in-scope subdomains named in certificate SANs (delta only)."""
+        if seed_hosts:
+            return
+        s = scope.active() if scope.is_active() else None
+        names = [n for n, _ip in san_feedback.read_sans(outdir)]
+        fresh = san_feedback.domain_candidates(
+            names, target, st.subs, (lambda h: s.host_allowed(h)) if s else (lambda h: True))
+        if not fresh:
+            return
+        live_file = outdir / "live_hosts.txt"
+        prior = live_file.read_text() if live_file.exists() else ""
+        rows = stages.live_hosts(fresh, outdir, timeout=args.timeout,
+                                 threads=args.threads, max_hosts=args.max_hosts)
+        if prior:  # live_hosts() rewrites the file with the delta only
+            live_file.write_text(prior.rstrip("\n") + "\n" + live_file.read_text())
+        st.subs = st.subs + fresh
+        st.rows = st.rows + rows
+        utils.log(f"SAN feedback: {len(fresh)} new in-scope names, "
+                  f"{len([r for r in rows if r['status']])} live")
+
+    def _nmap_and_san(*a, **kw):
+        findings = (_nmap_direct if pcfg else nmap_scan.nmap_scan)(*a, **kw)
+        _san_feedback()
+        return findings
+
     if ok("nmap"):
-        scan("nmap", _nmap_direct if pcfg else nmap_scan.nmap_scan,
+        scan("nmap", _nmap_and_san,
              target, outdir, st.rows, scan_origins, full=args.nmap_full)
+        live = [r["host"] for r in st.rows if r["status"]] or seed_hosts or [target]
 
     host_cap = min(args.max_hosts, 20)
     if ok("waf"):

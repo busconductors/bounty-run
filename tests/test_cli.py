@@ -57,3 +57,78 @@ def test_finish_threads_context_into_summary(tmp_path):
     finally:
         evidence.reset()
         scope.log().clear()
+
+
+def _run_san_pipeline(tmp_path, monkeypatch, services, *, args_extra=(), probe=None, nmap=True):
+    """Run _pipeline for example.com with nmap stubbed to write ``services``."""
+    from unittest import mock
+
+    args = cli.build_parser().parse_args(
+        ["example.com", *(["--nmap"] if nmap else []),
+         "--skip", "panel,secret,cors,param,api,cf,origin,dork,tls,nikto,vuln,content,"
+         "headers,tech,headi,metis,noauth", *args_extra])
+    st = cli.RunState("example.com")
+    probes = []
+
+    def fake_nmap(target, outdir, rows, origins, **kw):
+        (outdir / "nmap_services.json").write_text(
+            json.dumps({"v": 1, "services": services}))
+        return []
+
+    def fake_live(subs, outdir, **kw):
+        probes.append(list(subs))
+        if probe is not None:
+            return probe(subs)
+        return [{"host": h, "status": 200, "server": "", "cloudflare": False} for h in subs]
+
+    waf = mock.Mock(return_value=[])
+    with mock.patch.object(cli.stages, "live_hosts", side_effect=fake_live), \
+         mock.patch.object(cli.stages, "subdomain_enum", return_value=["www.example.com"]), \
+         mock.patch.object(cli.nmap_scan, "nmap_scan", side_effect=fake_nmap), \
+         mock.patch.object(cli.waf_scan, "waf_scan", waf), \
+         mock.patch.object(cli.dork_scan, "dork_scan", return_value=[]), \
+         mock.patch.object(cli.stages, "vuln_scan", return_value=[]), \
+         mock.patch.object(cli.stages, "content_discovery", return_value=[]), \
+         mock.patch.object(cli, "write_summary"), mock.patch.object(cli.report, "write_findings_report"):
+        cli._pipeline(args, "example.com", tmp_path, set(args.skip.split(",")), st)
+    return st, probes, waf
+
+
+_SAN_SERVICES = [{"ip": "93.184.216.34", "port": 443, "proto": "tcp", "cert": {
+    "cn": "example.com",
+    "sans": ["*.dev.example.com", "www.example.com", "x.cloudfront.net", "app.example.com"]}}]
+
+
+def test_san_feedback_probes_delta_and_feeds_downstream(tmp_path):
+    st, probes, waf = _run_san_pipeline(tmp_path, None, _SAN_SERVICES)
+    # first probe = live stage (all subs); second = SAN delta only
+    assert probes[1] == ["dev.example.com", "app.example.com"]
+    assert st.subs == ["www.example.com", "dev.example.com", "app.example.com"]
+    assert {r["host"] for r in st.rows} >= {"dev.example.com", "app.example.com"}
+    assert waf.call_args.kwargs["hosts"] == ["www.example.com", "dev.example.com", "app.example.com"]
+
+
+def test_san_feedback_only_live_names_reach_downstream(tmp_path):
+    def probe(subs):
+        return [{"host": h, "status": 0 if h == "dev.example.com" else 200,
+                 "server": "", "cloudflare": False} for h in subs]
+    st, probes, waf = _run_san_pipeline(tmp_path, None, _SAN_SERVICES, probe=probe)
+    assert "app.example.com" in waf.call_args.kwargs["hosts"]
+    assert "dev.example.com" not in waf.call_args.kwargs["hosts"]
+    assert "dev.example.com" in st.subs  # still recorded
+
+
+def test_san_feedback_skipped_when_nmap_skipped(tmp_path):
+    st, probes, waf = _run_san_pipeline(tmp_path, None, _SAN_SERVICES, nmap=False)
+    assert len(probes) == 1
+    assert st.subs == ["www.example.com"]
+
+
+def test_san_feedback_respects_scope_deny(tmp_path):
+    from runner import scope
+    scope.set_active(scope.Scope("example.com", deny=(scope.parse_rule("app.example.com"),)))
+    try:
+        st, probes, _ = _run_san_pipeline(tmp_path, None, _SAN_SERVICES)
+    finally:
+        scope._active = None
+    assert probes[1] == ["dev.example.com"]
