@@ -1,4 +1,5 @@
 """Tests for runner/nmap_scan.py (Phase 8)."""
+import json
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -6,6 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 from runner import nmap_scan
+from runner.finding import fingerprint_of
 
 # Two hosts: one with an sensitive (ssh) + an info (https) port, one with a
 # closed port that must be ignored.
@@ -328,6 +330,66 @@ class TestNseParsing(unittest.TestCase):
         self.assertNotIn("http_title", rec)
         self.assertNotIn("cert", rec)
         self.assertTrue(w.called)
+
+
+class TestNseEvidenceAndFile(unittest.TestCase):
+    def _findings(self):
+        root = ET.fromstring(NSE_FIXTURE.read_text())
+        findings, _ = nmap_scan._parse_hosts(root)
+        return {f["template"]: f for f in findings}
+
+    def test_fingerprints_unchanged(self):
+        for tpl, f in self._findings().items():
+            self.assertEqual(f["template"], tpl)
+            self.assertEqual(f["host"], NSE_IP)
+            self.assertEqual(f["url"], NSE_IP)
+            self.assertEqual(fingerprint_of(f["template"], f["host"], f["url"]),
+                             PRE_CHANGE_FINGERPRINTS[tpl])
+
+    def test_evidence_suffix(self):
+        f = self._findings()
+        self.assertEqual(f["nmap:443/tcp"]["evidence"],
+                         "nginx 1.25 | title: Admin Console | cert CN=x.example.com SAN=3 "
+                         "| os: Linux 5.4 (96%)")
+        self.assertEqual(f["nmap:80/tcp"]["evidence"],
+                         "nginx 1.25 | title: Admin | os: Linux 5.4 (96%)")
+        self.assertEqual(f["nmap:445/tcp"]["evidence"],
+                         "smb: Windows Server 2019 Standard 17763 FILESRV/corp.example.com "
+                         "| os: Linux 5.4 (96%)")
+
+    def test_evidence_plain_without_scripts(self):
+        findings, _ = nmap_scan._parse_hosts(ET.fromstring(NMAP_XML))
+        by = {f["template"]: f for f in findings}
+        self.assertEqual(by["nmap:443/tcp"]["evidence"], "nginx 1.18.0")
+
+    def _run(self, full):
+        rows = [{"host": "example.com", "status": 200}]
+        xml = NSE_FIXTURE.read_text()
+        with TemporaryDirectory() as d:
+            outdir = Path(d)
+
+            def fake_run(cmd, timeout=900):
+                (outdir / "nmap.xml").write_text(xml)
+                return ""
+
+            with mock.patch.object(nmap_scan.utils, "have", return_value=True), \
+                 mock.patch.object(nmap_scan, "_resolve", return_value=NSE_IP), \
+                 mock.patch.object(nmap_scan, "_host_allowed", return_value=True), \
+                 mock.patch.object(nmap_scan.utils, "log"), \
+                 mock.patch.object(nmap_scan.utils, "warn"), \
+                 mock.patch.object(nmap_scan.utils, "run", side_effect=fake_run):
+                nmap_scan.nmap_scan("example.com", outdir, rows, full=full)
+            return json.loads((outdir / "nmap_services.json").read_text())
+
+    def test_services_json_default_and_full(self):
+        expected = nmap_scan._parse_services(ET.fromstring(NSE_FIXTURE.read_text()))
+        for full in (False, True):
+            data = self._run(full)
+            self.assertEqual(data["v"], 1)
+            self.assertEqual(data["services"], expected)
+            self.assertEqual({s["port"] for s in data["services"]}, {80, 443, 445, 22})
+            c = next(s for s in data["services"] if s["port"] == 443)
+            self.assertEqual(set(c["cert"]), {"cn", "sans", "not_after"})
 
 
 if __name__ == "__main__":

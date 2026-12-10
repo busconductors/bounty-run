@@ -18,6 +18,7 @@ Flow:
     from runner.nmap_scan import nmap_scan
     findings = nmap_scan("example.com", outdir, rows, origins)
 """
+import json
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -115,6 +116,8 @@ def nmap_scan(target: str, outdir: Path, rows: list[dict] | None = None,
 
     findings, raw_lines = _parse_hosts(root)
     (Path(outdir) / "nmap_open_ports.txt").write_text("\n".join(raw_lines) + "\n")
+    (Path(outdir) / "nmap_services.json").write_text(
+        json.dumps({"v": 1, "services": _parse_services(root)}, indent=2) + "\n")
     utils.log(f"nmap: {len(findings)} open port(s) across {len(ips)} IP(s)")
     return findings
 
@@ -164,7 +167,7 @@ def _parse_hosts(root: ET.Element) -> tuple[list[dict], list[str]]:
             state = port.find("state")
             if state is None or state.get("state") != "open":
                 continue
-            f, raw = _port_finding(ip, port)
+            f, raw = _port_finding(ip, port, _host_os_match(host))
             findings.append(f)
             raw_lines.append(raw)
     return findings, raw_lines
@@ -179,7 +182,30 @@ def _host_ip(host: ET.Element) -> str:
     return addrs[0].get("addr", "") if addrs else ""
 
 
-def _port_finding(ip: str, port: ET.Element) -> tuple[dict, str]:
+def _evidence_suffix(rec: dict) -> list[str]:
+    """Compact NSE/OS fragments, e.g. ['title: Admin', 'cert CN=x SAN=3']."""
+    parts: list[str] = []
+    if rec.get("http_title"):
+        parts.append(f"title: {rec['http_title']}")
+    cert = rec.get("cert")
+    if cert:
+        bits = [f"CN={cert['cn']}"] if cert.get("cn") else []
+        if cert.get("sans"):
+            bits.append(f"SAN={len(cert['sans'])}")
+        if bits:
+            parts.append("cert " + " ".join(bits))
+    smb = rec.get("smb")
+    if smb:
+        who = "/".join(x for x in (smb.get("computer"), smb.get("domain")) if x)
+        parts.append("smb: " + " ".join(x for x in (smb.get("os"), who) if x))
+    osm = rec.get("os_match")
+    if osm:
+        parts.append(f"os: {osm['name']} ({osm['accuracy']}%)")
+    return parts
+
+
+def _port_finding(ip: str, port: ET.Element,
+                  os_match: dict | None = None) -> tuple[dict, str]:
     """Build one finding + its greppable raw line from a `<port state=open>`."""
     portid = port.get("portid", "")
     proto = port.get("protocol", "")
@@ -187,7 +213,9 @@ def _port_finding(ip: str, port: ET.Element) -> tuple[dict, str]:
     name = (service.get("name") if service is not None else "") or ""
     product = (service.get("product") if service is not None else "") or ""
     version = (service.get("version") if service is not None else "") or ""
-    evidence = f"{product} {version}".strip()
+    evidence = " | ".join(
+        [p for p in (f"{product} {version}".strip(),) if p]
+        + _evidence_suffix(_service_record(ip, port, os_match)))
 
     try:
         sensitive = int(portid) in SENSITIVE_PORTS
