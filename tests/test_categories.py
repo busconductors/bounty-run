@@ -20,6 +20,7 @@ class TestClassify:
             "dork:github": "dork",
             "tls:weak-cipher": "tls",
             "nikto:osvdb-1234": "nikto",
+            "san-lead:dev.example.com": "san",
         }
         for template, key in cases.items():
             assert categories.classify(template).key == key, template
@@ -55,6 +56,7 @@ class TestLabels:
             "dork": "Dork hits (OSINT)",
             "tls": "TLS/SSL issues (sslyze)",
             "nikto": "Nikto findings",
+            "san": "Certificate SAN leads",
         }
         assert {c.key: c.label for c in categories.CATEGORIES} == expected
 

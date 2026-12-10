@@ -132,3 +132,26 @@ def test_san_feedback_respects_scope_deny(tmp_path):
     finally:
         scope._active = None
     assert probes[1] == ["dev.example.com"]
+
+
+def test_ip_target_emits_san_leads_not_probes(tmp_path):
+    from unittest import mock
+    services = [{"ip": "10.0.0.5", "port": 443, "cert": {"sans": ["*.corp.example.com", "a.example.org"]}}]
+    args = cli.build_parser().parse_args(
+        ["10.0.0.5", "--allow-private", "--nmap",
+         "--skip", "panel,secret,cors,param,api,waf,dork,tls,nikto,vuln,content,headers,tech,headi,metis,noauth"])
+    spec = cli.classify_target("10.0.0.5")
+    st = cli.RunState(spec.value)
+
+    def fake_nmap(target, outdir, rows, origins, **kw):
+        (outdir / "nmap_services.json").write_text(json.dumps({"v": 1, "services": services}))
+        return []
+
+    live = mock.Mock(return_value=[{"host": "10.0.0.5", "status": 200, "server": "", "cloudflare": False}])
+    with mock.patch.object(cli.stages, "live_hosts", live), \
+         mock.patch.object(cli.nmap_scan, "nmap_scan", side_effect=fake_nmap), \
+         mock.patch.object(cli, "write_summary"), mock.patch.object(cli.report, "write_findings_report"):
+        cli._pipeline(args, spec.value, tmp_path, set(args.skip.split(",")), st, spec=spec)
+    assert live.call_count == 1  # the seed probe only; SAN names are not probed
+    leads = [f["template"] for f in st.findings if f["template"].startswith("san-lead:")]
+    assert leads == ["san-lead:corp.example.com", "san-lead:a.example.org"]

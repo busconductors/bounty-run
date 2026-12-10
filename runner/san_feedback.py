@@ -6,6 +6,7 @@ probing and wiring live in :mod:`runner.cli`.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from collections.abc import Callable, Iterable
@@ -64,6 +65,36 @@ def domain_candidates(names: Iterable[str], target: str, existing: Iterable[str]
             continue
         known.add(n)
         out.append(n)
+        if len(out) >= cap:
+            break
+    return out
+
+
+def _is_ip(n: str) -> bool:
+    try:
+        ipaddress.ip_address(n)
+    except ValueError:
+        return False
+    return True
+
+
+def lead_findings(outdir, cap: int = MAX_NEW) -> list[dict]:
+    """``info`` ``san-lead:<name>`` findings for IP/CIDR targets (names are not probed).
+
+    Anchored to the IP that presented the certificate, so the in-scope guard
+    judges the scanned host, not the unvetted name.
+    """
+    out: list[dict] = []
+    for name, ip in read_sans(outdir):
+        if _is_ip(name) or not _valid_hostname(name):
+            continue
+        out.append({
+            "severity": "info",
+            "template": f"san-lead:{name}",
+            "name": f"Certificate SAN lead: {name} (cert on {ip})",
+            "url": ip,
+            "host": ip,
+        })
         if len(out) >= cap:
             break
     return out

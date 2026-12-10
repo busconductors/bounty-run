@@ -647,16 +647,20 @@ def _pipeline(args, target: str, outdir: Path, skip: set[str], st: RunState,
         utils.warn("nmap: runs DIRECT, not through --proxy (out of scope)")
         return nmap_scan.nmap_scan(*a, **kw)
 
-    def _san_feedback() -> None:
-        """Probe new in-scope subdomains named in certificate SANs (delta only)."""
+    def _san_feedback() -> list[dict]:
+        """Probe new in-scope subdomains named in certificate SANs (delta only).
+
+        IP/CIDR targets have no parent domain: names become ``san-lead:`` info
+        findings and are never probed.
+        """
         if seed_hosts:
-            return
+            return san_feedback.lead_findings(outdir)
         s = scope.active() if scope.is_active() else None
         names = [n for n, _ip in san_feedback.read_sans(outdir)]
         fresh = san_feedback.domain_candidates(
             names, target, st.subs, (lambda h: s.host_allowed(h)) if s else (lambda h: True))
         if not fresh:
-            return
+            return []
         live_file = outdir / "live_hosts.txt"
         prior = live_file.read_text() if live_file.exists() else ""
         rows = stages.live_hosts(fresh, outdir, timeout=args.timeout,
@@ -667,11 +671,11 @@ def _pipeline(args, target: str, outdir: Path, skip: set[str], st: RunState,
         st.rows = st.rows + rows
         utils.log(f"SAN feedback: {len(fresh)} new in-scope names, "
                   f"{len([r for r in rows if r['status']])} live")
+        return []
 
     def _nmap_and_san(*a, **kw):
         findings = (_nmap_direct if pcfg else nmap_scan.nmap_scan)(*a, **kw)
-        _san_feedback()
-        return findings
+        return findings + _san_feedback()
 
     if ok("nmap"):
         scan("nmap", _nmap_and_san,

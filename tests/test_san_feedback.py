@@ -52,3 +52,27 @@ def test_domain_candidates_cap():
     out = san_feedback.domain_candidates(names, "example.com", [], lambda h: True)
     assert len(out) == san_feedback.MAX_NEW == 50
     assert out[0] == "h0.example.com"
+
+
+def test_san_category_registered_as_recon():
+    from runner import categories
+    c = categories.classify("san-lead:dev.example.com")
+    assert c.key == "san" and c.recon and c.label == "Certificate SAN leads"
+
+
+def test_lead_findings_for_ip_targets(tmp_path):
+    _write(tmp_path, [
+        {"ip": "1.2.3.4", "port": 443, "cert": {"sans": ["*.Dev.example.com", "10.0.0.1", "app.example.com"]}},
+        {"ip": "1.2.3.5", "port": 443, "cert": {"sans": ["app.example.com"]}},
+    ])
+    out = san_feedback.lead_findings(tmp_path)
+    assert [f["template"] for f in out] == ["san-lead:dev.example.com", "san-lead:app.example.com"]
+    f = out[0]
+    assert f["severity"] == "info" and f["host"] == "1.2.3.4" and f["url"] == "1.2.3.4"
+    assert "dev.example.com" in f["name"]
+
+
+def test_lead_findings_cap(tmp_path):
+    _write(tmp_path, [{"ip": "1.2.3.4", "port": 443,
+                       "cert": {"sans": [f"h{i}.example.com" for i in range(80)]}}])
+    assert len(san_feedback.lead_findings(tmp_path)) == 50
