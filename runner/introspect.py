@@ -80,6 +80,10 @@ TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec("nmap", ("nmap",), _APT.format("nmap"),
              install_methods=(("apt", "nmap"),), optional=True, probe=("--version",),
              version_re=r"Nmap version " + _GENERIC),
+    ToolSpec("naabu", ("nmap",), _GO.format("projectdiscovery/naabu/v2/cmd/naabu")
+             + " (needs: sudo apt install libpcap-dev)",
+             install_methods=(("go", _GO_PKG.format("projectdiscovery/naabu/v2/cmd/naabu")),),
+             optional=True, probe=_PD_PROBE, version_re=_LABELLED),
     ToolSpec("wafw00f", ("waf",), _APT.format("wafw00f") + " (or: pipx install wafw00f)",
              install_methods=(("pipx", "wafw00f"), ("apt", "wafw00f")),
              probe=("--version",), version_re=r"WAFW00F you have is \S*?v" + _GENERIC),

@@ -96,10 +96,20 @@ def _plan(specs: list[introspect.ToolSpec]) -> tuple[list[dict], list[tuple[str,
     return done, pending
 
 
+# Distro packages a go-installed tool needs to build (listed like any apt prereq,
+# installed through the same single ``sudo apt install`` the user already approves).
+_APT_PREREQS = {"naabu": ("libpcap-dev",)}
+
+
 def _commands(pending: list[tuple[str, str, str]], yes: bool) -> list[tuple[list[str], list[str]]]:
     """(command, tool names it covers); apt is one batched command."""
     cmds: list[tuple[list[str], list[str]]] = []
     apt = [(n, p) for n, m, p in pending if m == "apt"]
+    have_apt = {p for _, p in apt}
+    pre = sorted({p for n, m, _ in pending for p in _APT_PREREQS.get(n, ())
+                  if m == "go"} - have_apt)
+    if pre:
+        cmds.append((["sudo", "apt", "install"] + (["-y"] if yes else []) + pre, []))
     for name, method, package in pending:
         if method == "go":
             cmds.append((["go", "install", package], [name]))

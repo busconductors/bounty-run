@@ -122,3 +122,10 @@ def test_setup_recheck_honors_gobin(capsys, tmp_path, monkeypatch):
     r = _results(capsys)["nuclei"]
     assert r["outcome"] == "installed_needs_path"
     assert str(gobin) in r["detail"]
+
+
+def test_setup_naabu_lists_libpcap_prereq_before_go_install(capsys):
+    _rc, run = _run(["naabu", "--yes", "--json"], {"go"})
+    cmds = _cmds(run)
+    assert cmds[0] == ["sudo", "apt", "install", "-y", "libpcap-dev"]
+    assert cmds[1][:2] == ["go", "install"] and "naabu" in cmds[1][2]
