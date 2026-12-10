@@ -54,6 +54,35 @@ CREATE TABLE IF NOT EXISTS findings (
 );
 """
 
+#: Current schema version (``PRAGMA user_version``).
+SCHEMA_VERSION = 1
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Apply pending ``user_version`` migrations in order."""
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version < 1:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(findings)")}
+        for name, ddl in (
+            ("fingerprint", "TEXT"),
+            ("first_seen", "TEXT"),
+            ("last_seen", "TEXT"),
+            ("seen_count", "INTEGER DEFAULT 1"),
+        ):
+            if name not in cols:
+                conn.execute(f"ALTER TABLE findings ADD COLUMN {name} {ddl}")
+        conn.execute(
+            "UPDATE findings SET first_seen = COALESCE(first_seen, created), "
+            "last_seen = COALESCE(last_seen, created), "
+            "seen_count = COALESCE(seen_count, 1)"
+        )
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_findings_target_fp "
+            "ON findings (target_id, fingerprint) WHERE fingerprint IS NOT NULL"
+        )
+        conn.execute("PRAGMA user_version = 1")
+    conn.commit()
+
 
 def _now() -> str:
     """ISO timestamp for `created` columns."""
@@ -70,7 +99,7 @@ def get_db(path=None) -> sqlite3.Connection:
     conn = sqlite3.connect(str(p))
     conn.row_factory = sqlite3.Row
     conn.executescript(_SCHEMA)
-    conn.commit()
+    _migrate(conn)
     return conn
 
 
@@ -109,7 +138,7 @@ def add_target(domain, program="", scope="") -> int:
 
 
 def add_finding(target, title, severity, url, template="", status="new",
-                bounty: float = 0, notes=""):
+                bounty: float = 0, notes="", fingerprint=None):
     """Record a finding against ``target`` (domain); auto-creates the target row.
 
     Returns the new finding id.
@@ -117,10 +146,13 @@ def add_finding(target, title, severity, url, template="", status="new",
     conn = get_db()
     try:
         tid = _resolve_target_id(conn, target)
+        now = _now()
         cur = conn.execute(
             "INSERT INTO findings (target_id, title, severity, url, template, "
-            "status, bounty, notes, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (tid, title, severity, url, template, status, bounty, notes, _now()),
+            "status, bounty, notes, created, fingerprint, first_seen, last_seen, "
+            "seen_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+            (tid, title, severity, url, template, status, bounty, notes, now,
+             fingerprint, now, now),
         )
         conn.commit()
         return cur.lastrowid

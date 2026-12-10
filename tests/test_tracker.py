@@ -8,6 +8,7 @@ temp file so the real ``~/bounty-run/tracker.db`` is never touched:
     python3 tests/test_tracker.py -v
 """
 
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -172,6 +173,98 @@ class TestCli(TrackerTestCase):
 
     def test_cli_update_nonexistent_id_returns_1(self):
         self.assertEqual(tracker.main(["update", "999999", "--status", "paid"]), 1)
+
+
+# Verbatim copy of the pre-v1 (user_version 0) schema, used to build legacy DBs.
+_V0_SCHEMA = """
+CREATE TABLE IF NOT EXISTS targets (
+    id INTEGER PRIMARY KEY,
+    domain TEXT UNIQUE,
+    program TEXT DEFAULT '',
+    scope TEXT DEFAULT '',
+    created TEXT
+);
+CREATE TABLE IF NOT EXISTS findings (
+    id INTEGER PRIMARY KEY,
+    target_id INTEGER,
+    title TEXT,
+    severity TEXT,
+    url TEXT,
+    template TEXT DEFAULT '',
+    status TEXT DEFAULT 'new',
+    bounty REAL DEFAULT 0,
+    notes TEXT DEFAULT '',
+    created TEXT
+);
+"""
+
+
+class TestSchemaMigration(TrackerTestCase):
+    def _make_v0(self):
+        conn = sqlite3.connect(str(tracker.DEFAULT_DB))
+        conn.executescript(_V0_SCHEMA)
+        conn.execute("INSERT INTO targets (id, domain, created) VALUES (1, 'a.com', 't0')")
+        for i in (1, 2):
+            conn.execute(
+                "INSERT INTO findings (target_id, title, severity, url, template, "
+                "status, bounty, notes, created) VALUES "
+                "(1, ?, 'high', ?, 'tpl', 'triaged', 50, 'keep', '2020-01-01T00:00:00')",
+                (f"old{i}", f"https://a.com/{i}"),
+            )
+        conn.commit()
+        conn.close()
+
+    def test_v0_db_migrates_to_v1(self):
+        self._make_v0()
+        conn = tracker.get_db()
+        try:
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 1)
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(findings)")}
+            self.assertTrue({"fingerprint", "first_seen", "last_seen", "seen_count"} <= cols)
+        finally:
+            conn.close()
+
+    def test_legacy_rows_kept_with_null_fingerprint(self):
+        self._make_v0()
+        rows = tracker.list_findings()
+        self.assertEqual(len(rows), 2)
+        for r in rows:
+            self.assertIsNone(r["fingerprint"])
+            self.assertEqual(r["status"], "triaged")
+            self.assertEqual(r["notes"], "keep")
+            self.assertEqual(r["seen_count"], 1)
+            self.assertEqual(r["first_seen"], "2020-01-01T00:00:00")
+            self.assertEqual(r["last_seen"], "2020-01-01T00:00:00")
+
+    def test_migration_is_idempotent(self):
+        self._make_v0()
+        tracker.get_db().close()
+        conn = tracker.get_db()
+        try:
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 1)
+        finally:
+            conn.close()
+        self.assertEqual(len(tracker.list_findings()), 2)
+
+    def test_unique_index_tolerates_null_legacy_rows(self):
+        self._make_v0()
+        tracker.add_finding("a.com", "n1", "low", "https://a.com/n1")
+        tracker.add_finding("a.com", "n2", "low", "https://a.com/n2")
+        self.assertEqual(len(tracker.list_findings()), 4)
+
+    def test_unique_index_rejects_duplicate_fingerprint(self):
+        tracker.add_finding("a.com", "x", "low", "u", fingerprint="abc")
+        with self.assertRaises(sqlite3.IntegrityError):
+            tracker.add_finding("a.com", "y", "low", "u2", fingerprint="abc")
+        # same fingerprint under another target is fine
+        tracker.add_finding("b.com", "x", "low", "u", fingerprint="abc")
+
+    def test_fresh_db_is_v1(self):
+        conn = tracker.get_db()
+        try:
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 1)
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":
