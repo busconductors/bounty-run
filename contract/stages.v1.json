@@ -49,6 +49,13 @@
     "parent": null
   },
   {
+    "id": "ports",
+    "num": 6,
+    "tier": "intrusive",
+    "opt_in": true,
+    "parent": "nmap"
+  },
+  {
     "id": "waf",
     "num": 7,
     "tier": "active",

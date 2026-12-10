@@ -478,6 +478,28 @@ def test_pipeline_passes_proxy_to_http_stages_not_nmap(tmp_path):
     assert any("DIRECT" in c[0][0] for c in w.call_args_list)
 
 
+def _run_nmap_stage(tmp_path, extra):
+    args = _pipeline_args(["--skip", "live,cf,origin,dork,secret,cors,panel,waf,vuln,content,"
+                           "api,param,headers,tech,subs", *extra])
+    with mock.patch.object(cli.nmap_scan, "nmap_scan", return_value=[]) as nm, \
+         mock.patch.object(cli, "write_summary"), mock.patch.object(cli.report, "write_findings_report"), \
+         mock.patch.object(utils, "warn") as w:
+        cli._pipeline(args, "example.com", tmp_path, set(args.skip.split(",")), cli.RunState("example.com"))
+    return nm, w
+
+
+def test_naabu_flag_passes_through_and_warns_direct_under_proxy(tmp_path):
+    nm, w = _run_nmap_stage(tmp_path, ["--naabu", "--proxy", "http://h:8080"])
+    assert nm.call_args.kwargs.get("naabu") is True
+    msgs = [c[0][0] for c in w.call_args_list]
+    assert any(m.startswith("naabu: runs DIRECT") for m in msgs)
+
+
+def test_naabu_off_by_default(tmp_path):
+    nm, _ = _run_nmap_stage(tmp_path, [])
+    assert "naabu" not in nm.call_args.kwargs
+
+
 def test_pipeline_without_proxy_passes_no_proxy_kwarg(tmp_path):
     args = _pipeline_args(["--skip", "live,cf,origin,dork,secret,cors,panel"])
     with mock.patch.object(cli.waf_scan, "waf_scan", return_value=[]) as waf, \

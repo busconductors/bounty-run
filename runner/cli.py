@@ -126,7 +126,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="ffuf content-discovery wordlist (default: dirb/common.txt)")
     p.add_argument("--skip",
                    help="comma-separated stages to skip: subs,live,cf,origin,origin_deep,vuln,content,"
-                        "param,secret,headers,cors,tech,api,metis,headi,nmap,panel,waf,dork,tls,nikto,noauth")
+                        "param,secret,headers,cors,tech,api,metis,headi,nmap,panel,waf,dork,tls,nikto,noauth,ports")
     p.add_argument("--metis", action="store_true", help="also run the Metis autocheck CVE sweep (off by default)")
     p.add_argument("--headi", action="store_true",
                    help="also run the headi header-injection scan (off by default; intrusive)")
@@ -139,6 +139,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="probe discovered hosts for unauthenticated admin/API/debug interfaces")
     p.add_argument("--nmap-full", action="store_true",
                    help="with --nmap, scan all 65535 ports (-p-) instead of top-1000")
+    p.add_argument("--naabu", action="store_true",
+                   help="with --nmap, discover open ports with naabu first and run "
+                        "nmap -sV -sC only on those (off by default; intrusive)")
     p.add_argument("--max-param-urls", type=_positive_int, default=50,
                    help="cap on sqlmap param URLs (default 50)")
     p.add_argument("--nuclei-severity", default="info,low,medium,high,critical",
@@ -645,6 +648,8 @@ def _pipeline(args, target: str, outdir: Path, skip: set[str], st: RunState,
 
     def _nmap_direct(*a, **kw):
         utils.warn("nmap: runs DIRECT, not through --proxy (out of scope)")
+        if kw.get("naabu"):
+            utils.warn("naabu: runs DIRECT, not through --proxy (out of scope)")
         return nmap_scan.nmap_scan(*a, **kw)
 
     def _san_feedback() -> list[dict]:
@@ -679,7 +684,8 @@ def _pipeline(args, target: str, outdir: Path, skip: set[str], st: RunState,
 
     if ok("nmap"):
         scan("nmap", _nmap_and_san,
-             target, outdir, st.rows, scan_origins, full=args.nmap_full)
+             target, outdir, st.rows, scan_origins, full=args.nmap_full,
+             **({"naabu": True} if ok("ports") else {}))
         live = [r["host"] for r in st.rows if r["status"]] or seed_hosts or [target]
 
     host_cap = min(args.max_hosts, 20)

@@ -23,7 +23,7 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from runner import events, utils
+from runner import events, portdisc_scan, utils
 from runner.stages import _host_allowed, _resolve
 
 # Ports whose exposure is worth a bump to low severity; everything else is info.
@@ -35,7 +35,7 @@ MAX_IPS = 32
 
 
 def _candidate_ips(target: str, rows: list[dict] | None,
-                   origins: list[dict] | None) -> list[str]:
+                   origins: list[dict] | None, cap: int | None = MAX_IPS) -> list[str]:
     """Public, deduped IPs from live hosts + origin candidates + the target."""
     ips: list[str] = []
     seen: set[str] = set()
@@ -54,12 +54,12 @@ def _candidate_ips(target: str, rows: list[dict] | None,
         add(o.get("ip") or "")
     add(_resolve(target))
 
-    return ips[:MAX_IPS]
+    return ips[:cap]
 
 
 def nmap_scan(target: str, outdir: Path, rows: list[dict] | None = None,
               origins: list[dict] | None = None, timeout: int = 900,
-              full: bool = False) -> list[dict]:
+              full: bool = False, naabu: bool = False) -> list[dict]:
     """Run a medium-aggressive nmap scan over collected IPs; return port findings."""
     utils.log("nmap port scan")
     if not utils.have("nmap"):
@@ -67,13 +67,33 @@ def nmap_scan(target: str, outdir: Path, rows: list[dict] | None = None,
         events.mark_skipped("tool missing: nmap")
         return []
 
-    ips = _candidate_ips(target, rows, origins)
-    if not ips:
-        utils.warn("no routable IPs — skipping port scan")
-        return []
+    discovered: dict[str, set[str]] | None = None
+    if naabu:
+        # naabu sweeps the candidates plus any authorised seed hosts (scope-guarded
+        # inside portdisc_scan); only IPs it finds open go on to -sV -sC.
+        discovered = portdisc_scan.discover(
+            _candidate_ips(target, rows, origins, cap=None), full=full, timeout=timeout)
+        if discovered is not None:
+            ips = [ip for ip in discovered if discovered[ip]][:MAX_IPS]
+            if not ips:
+                utils.log("naabu: 0 open ports")
+                (Path(outdir) / "nmap_open_ports.txt").write_text("")
+                return []
+    if discovered is None:
+        ips = _candidate_ips(target, rows, origins)
+        if not ips:
+            utils.warn("no routable IPs — skipping port scan")
+            return []
 
     xml_path = Path(outdir) / "nmap.xml"
-    if full:
+    if discovered is not None:
+        port_list = _sorted_port_list({ip: discovered[ip] for ip in ips})
+        utils.log(f"  service/version scan of {len(ips)} IP(s) [{port_list}]")
+        utils.run(
+            f"nmap -T4 -sT -sV -sC -p {port_list} --open -oX {xml_path} {' '.join(ips)}",
+            timeout=timeout,
+        )
+    elif full:
         # Two-phase: a single `-p- -sV -sC` shot is too slow on filtered hosts
         # and gets SIGKILL'd by the runner timeout (0 findings). Do the full-port
         # SYN discovery first (with a per-host timeout below the runner's so nmap

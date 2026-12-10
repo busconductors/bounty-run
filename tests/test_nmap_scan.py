@@ -392,5 +392,70 @@ class TestNseEvidenceAndFile(unittest.TestCase):
             self.assertEqual(set(c["cert"]), {"cn", "sans", "not_after"})
 
 
+class TestNaabuDiscovery(unittest.TestCase):
+    """--naabu: discovery feeds the -sV -sC phase; missing tool falls back."""
+
+    def _go(self, discovered, ips, naabu=True, have=True, full=False):
+        cmds = []
+        with TemporaryDirectory() as d:
+            outdir = Path(d)
+
+            def fake_run(cmd, timeout=900):
+                cmds.append(cmd)
+                (outdir / "nmap.xml").write_text(NMAP_XML)
+                return ""
+
+            with mock.patch.object(nmap_scan.utils, "have", return_value=have), \
+                 mock.patch.object(nmap_scan, "_candidate_ips", return_value=ips), \
+                 mock.patch.object(nmap_scan.portdisc_scan, "discover",
+                                   return_value=discovered) as disc, \
+                 mock.patch.object(nmap_scan.utils, "log"), \
+                 mock.patch.object(nmap_scan.utils, "warn"), \
+                 mock.patch.object(nmap_scan.utils, "run", side_effect=fake_run):
+                out = nmap_scan.nmap_scan("example.com", outdir, [], naabu=naabu, full=full)
+        return out, cmds, disc
+
+    def test_discovery_feeds_service_scan(self):
+        found = {"1.1.1.1": {"443", "80"}, "2.2.2.2": set(), "3.3.3.3": {"22"}}
+        out, cmds, _ = self._go(found, ["1.1.1.1", "2.2.2.2", "3.3.3.3"])
+        self.assertEqual(len(cmds), 1)
+        self.assertIn("-sV -sC -p 22,80,443 --open", cmds[0])
+        self.assertTrue(cmds[0].endswith("1.1.1.1 3.3.3.3"))
+        self.assertEqual(len(out), 3)
+
+    def test_sv_ips_capped_at_max_ips(self):
+        ips = [f"8.8.{i // 250}.{i % 250 + 1}" for i in range(nmap_scan.MAX_IPS + 10)]
+        out, cmds, _ = self._go({ip: {"80"} for ip in ips}, ips)
+        self.assertEqual(len(cmds[0].split(" -oX ")[1].split()[1:]), nmap_scan.MAX_IPS)
+
+    def test_discovery_sees_uncapped_candidates(self):
+        with mock.patch.object(nmap_scan, "_resolve", side_effect=lambda h: h), \
+             mock.patch.object(nmap_scan, "_host_allowed", return_value=True):
+            rows = [{"host": f"8.8.{i // 250}.{i % 250 + 1}", "status": 200}
+                    for i in range(nmap_scan.MAX_IPS + 5)]
+            self.assertEqual(len(nmap_scan._candidate_ips("x", rows, None)), nmap_scan.MAX_IPS)
+            self.assertGreater(len(nmap_scan._candidate_ips("x", rows, None, cap=None)),
+                               nmap_scan.MAX_IPS)
+
+    def test_no_open_ports_skips_nmap(self):
+        out, cmds, _ = self._go({"1.1.1.1": set()}, ["1.1.1.1"])
+        self.assertEqual((out, cmds), ([], []))
+
+    def test_missing_tool_falls_back_to_nmap_only(self):
+        out, cmds, _ = self._go(None, ["1.1.1.1"])
+        self.assertEqual(len(cmds), 1)
+        self.assertIn("--top-ports 1000", cmds[0])
+        self.assertEqual(len(out), 3)
+
+    def test_without_flag_discovery_is_never_called(self):
+        _, cmds, disc = self._go(None, ["1.1.1.1"], naabu=False)
+        disc.assert_not_called()
+        self.assertIn("--top-ports 1000", cmds[0])
+
+    def test_full_passed_to_discovery(self):
+        _, _, disc = self._go({"1.1.1.1": {"80"}}, ["1.1.1.1"], full=True)
+        self.assertTrue(disc.call_args.kwargs["full"])
+
+
 if __name__ == "__main__":
     unittest.main()

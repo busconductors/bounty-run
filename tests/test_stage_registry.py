@@ -36,6 +36,15 @@ class TestParity:
         assert sr.SPEC["origin_deep"].parent == "origin"
         assert "origin_deep" not in sr.STAGE_IDS
 
+    def test_ports_is_opt_in_child_of_nmap(self):
+        spec = sr.SPEC["ports"]
+        assert spec.parent == "nmap" and spec.opt_in_flag == "naabu"
+        assert "ports" not in sr.STAGE_IDS and "ports" not in sr.OPT_IN_STAGES
+        assert sr.stage_allowed(spec, _args(), set()) == (False, None)
+        assert sr.stage_allowed(spec, _args(naabu=True), set())[0] is True
+        assert sr.stage_allowed(spec, _args(naabu=True), {"ports"})[0] is False
+        assert "ports" not in sr.planned(_args(nmap=True, naabu=True), set())
+
     def test_planned_default(self):
         args, skip = _args(), set()
         assert sr.planned(args, skip) == _legacy_planned(args, skip)
