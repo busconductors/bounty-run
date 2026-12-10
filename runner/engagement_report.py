@@ -217,7 +217,25 @@ def _field(label, text, ai_label=None):
     return f"<div class=field><span class=k>{label}</span>{tag}<p>{esc(text)}</p></div>"
 
 
-def render_finding(finding, narrative, evidence):
+def render_cluster(cluster, findings_by_fp):
+    """One root-cause card: the shared issue plus a link to each affected finding card."""
+    members = [(fp, findings_by_fp[fp]) for fp in cluster.get("fps") or [] if fp in findings_by_fp]
+    sev = min((_sev(f.get("severity")) for _, f in members), key=_SEVERITIES.index, default="info")
+    items = "".join(
+        f'<li><a href="#f-{esc(fp)}"><code>{esc(f.get("url") or f.get("host") or "")}</code></a></li>'
+        for fp, f in members
+    )
+    tmpl = cluster.get("template")
+    pill = f'<span class="pill tmpl mono">{esc(tmpl)}</span>' if tmpl else ""
+    return (
+        f'<div class="card cluster sev-{sev}"><div class=chead><span class="chip sev-{sev}">{sev.upper()}</span>'
+        f"<h3>{esc(cluster.get('title') or '')}</h3></div><div class=cbody>"
+        f'<div class=meta><span class="pill">{len(cluster.get("hosts") or [])} affected assets</span>{pill}</div>'
+        f"<ul class=meth>{items}</ul></div></div>"
+    )
+
+
+def render_finding(finding, narrative, evidence, anchor=None):
     narrative = narrative or {}
     ai_fields = narrative.get("ai") or []
 
@@ -246,8 +264,9 @@ def render_finding(finding, narrative, evidence):
         repro = f"<div class=field><span class=k>Steps to reproduce</span>{blocks}</div>"
     refs = "".join(f"<li>{esc(r)}</li>" for r in narrative.get("reference") or [])
     refs_html = f"<div class=field><span class=k>References</span><ul class=meth>{refs}</ul></div>" if refs else ""
+    anchor_attr = f' id="{esc(anchor)}"' if anchor else ""
     return (
-        f'<div class="card sev-{sev}"><div class=chead><span class="chip sev-{sev}">{sev.upper()}</span>'
+        f'<div class="card sev-{sev}"{anchor_attr}><div class=chead><span class="chip sev-{sev}">{sev.upper()}</span>'
         f"<h3>{esc(name)}</h3></div><div class=cbody>{meta}{asset_html}"
         + _field("Description", narrative.get("description"), ai_tag("description"))
         + repro

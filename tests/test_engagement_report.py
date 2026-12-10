@@ -104,3 +104,49 @@ def test_render_document_is_self_contained():
     assert doc.startswith("<!doctype html>") and "<p>hi</p>" in doc
     assert "T &lt;1&gt;" in doc
     assert "http://" not in doc and "https://" not in doc
+
+
+def test_cluster_card_lists_assets_and_links_to_finding_cards():
+    cluster = {"cluster_id": "c" * 40, "template": "t", "category": "nuclei",
+               "title": "Bad <thing>", "fps": ["aaa", "bbb"], "hosts": ["a.com", "b.com"]}
+    members = {
+        "aaa": {"severity": "low", "url": "https://a.com/<x>", "host": "a.com"},
+        "bbb": {"severity": "high", "url": "https://b.com/", "host": "b.com"},
+    }
+    html = er.render_cluster(cluster, members)
+    assert "2 affected assets" in html
+    assert "Bad &lt;thing&gt;" in html and "https://a.com/&lt;x&gt;" in html
+    assert 'href="#f-aaa"' in html and 'href="#f-bbb"' in html
+    assert 'class="card cluster sev-high"' in html  # worst member wins
+
+
+def test_finding_card_anchor():
+    finding = {"name": "n", "severity": "high"}
+    assert 'id="f-abc123"' in er.render_finding(finding, {}, [], anchor="f-abc123")
+    assert " id=" not in er.render_finding(finding, {}, [])
+
+
+def _summary_html(tmp_path, findings):
+    from runner import dashboard
+
+    return dashboard.write_run_summary(
+        tmp_path, "a.com", findings, [], None, run_time=None, subdomains=2,
+        live_hosts=2, cloudflare=False).read_text()
+
+
+def test_summary_html_groups_clusters_and_keeps_finding_cards(tmp_path):
+    findings = [{"template": "t", "host": h, "url": f"https://{h}/x", "severity": "high",
+                 "name": "Shared bug"} for h in ("a.com", "b.com")]
+    html = _summary_html(tmp_path, findings)
+    assert html.count("2 affected assets") == 1
+    targets = re.findall(r'href="#(f-[0-9a-f]{12})"', html)
+    assert len(targets) == 2
+    for anchor in targets:
+        assert html.count(f'id="{anchor}"') == 1
+    assert html.index("2 affected assets") < html.index(f'id="{targets[0]}"')
+
+
+def test_summary_html_has_no_cluster_card_for_single_host(tmp_path):
+    findings = [{"template": "t", "host": "a.com", "url": "https://a.com/x",
+                 "severity": "high", "name": "Solo"}]
+    assert "affected asset" not in _summary_html(tmp_path, findings)

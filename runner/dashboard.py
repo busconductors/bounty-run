@@ -951,13 +951,16 @@ def write_run_summary(outdir, target, findings, content, origins, *,
 
     outdir = Path(outdir)
     cards = []
+    by_fp = {}  # first finding per fingerprint: the one that carries the anchor
     for f in unique:
         fp = finding.fingerprint_of(
             *(str(f.get(k) or "") for k in ("template", "host", "url")))
+        anchor = None if fp in by_fp else f"f-{fp}"
+        by_fp.setdefault(fp, f)
         nar = (narrative or {}).get(fp) or {}
         ev = (evidence.finding_evidence(outdir, evidence_index, fp)
               if evidence_index else [])
-        cards.append(engagement_report.render_finding(f, nar, ev))
+        cards.append(engagement_report.render_finding(f, nar, ev, anchor=anchor))
 
     stage_names = [s if isinstance(s, str) else str(s.get("name") or s.get("id") or "")
                    for s in (stages or [])]
@@ -974,6 +977,7 @@ def write_run_summary(outdir, target, findings, content, origins, *,
             target, stage_names, out_of_scope,
             subdomains=subdomains, live_hosts=live_hosts)
         + engagement_report._section("03", "Findings")
+        + "".join(engagement_report.render_cluster(c, by_fp) for c in report.cluster(unique))
         + "".join(cards)
         + engagement_report.render_appendix(
             provenance, _appendix_raw_panels(origins, content, cloudflare))
