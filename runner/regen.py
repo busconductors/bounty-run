@@ -40,7 +40,8 @@ def write_state(outdir: Path, state: dict) -> Path:
     return outdir / STATE_NAME
 
 
-OUTPUT_NAMES = ("FINDINGS.md", "findings.json", "findings.index.json", "summary.html")
+OUTPUT_NAMES = ("FINDINGS.md", "findings.json", "findings.index.json", "clusters.json",
+                "summary.html")
 
 
 def load_state(run_dir: Path) -> dict | None:
@@ -78,8 +79,8 @@ def main(argv=None) -> int:
 
     ap = argparse.ArgumentParser(
         prog="bounty-run report",
-        description="Rebuild FINDINGS.md, findings.json, findings.index.json and "
-                    "summary.html from a run directory (no network, no tools).")
+        description="Rebuild FINDINGS.md, findings.json, findings.index.json, "
+                    "clusters.json and summary.html from a run directory (no network, no tools).")
     ap.add_argument("run_dir", help="a bounty-run output directory")
     ap.add_argument("--json", action="store_true", help='print {"ok":true,"outputs":[...]}')
     args = ap.parse_args(argv)

@@ -7,7 +7,8 @@ import pytest
 
 from runner import cli, evidence, scope
 
-FILES = ("FINDINGS.md", "findings.json", "findings.index.json", "summary.html")
+FILES = ("FINDINGS.md", "findings.json", "findings.index.json", "clusters.json",
+         "summary.html")
 FINDING = {"template": "exposed-panel", "host": "a.example.com",
            "url": "https://a.example.com/admin", "severity": "high",
            "name": "Exposed admin panel"}

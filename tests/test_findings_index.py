@@ -69,8 +69,8 @@ def test_index_written_atomically_in_same_dir(tmp_path):
         real(src, dst)
     with mock.patch.object(report.os, "replace", side_effect=spy):
         report.write_findings_report(tmp_path, "a.com", list(FINDINGS), [])
-    assert len(calls) == 1
-    src, dst = calls[0]
-    assert dst == str(tmp_path / "findings.index.json")
+    index_calls = [c for c in calls if c[1] == str(tmp_path / "findings.index.json")]
+    assert len(index_calls) == 1
+    src, dst = index_calls[0]
     assert src != dst and src.startswith(str(tmp_path))
     assert [p.name for p in tmp_path.glob("*.tmp")] == []

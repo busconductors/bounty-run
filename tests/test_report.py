@@ -6,6 +6,7 @@ Pure functions only — no network, no external tools. Run with stdlib unittest:
     # or directly:
     python3 tests/test_report.py -v
 """
+import hashlib
 import json
 import sys
 import tempfile
@@ -16,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from runner import report  # noqa: E402
+from runner.finding import fingerprint_of  # noqa: E402
 
 
 def finding(template="tmpl", host="example.com", severity="info",
@@ -31,6 +33,81 @@ def finding(template="tmpl", host="example.com", severity="info",
     elif name is not None:
         d["name"] = name
     return d
+
+
+class TestCluster(unittest.TestCase):
+    def _f(self, template="t1", host="a.com", url=None, severity="high", name=None):
+        return finding(template=template, host=host, severity=severity,
+                       url=url or f"https://{host}/x", name=name or f"Name for {template}")
+
+    def _fp(self, f):
+        return fingerprint_of(f["template"], f["host"], f["url"])
+
+    def test_groups_same_template_across_hosts(self):
+        findings = [self._f(host="b.com"), self._f(host="a.com")]
+        out = report.cluster(findings)
+        self.assertEqual(len(out), 1)
+        c = out[0]
+        fps = sorted(self._fp(f) for f in findings)
+        self.assertEqual(c, {
+            "cluster_id": hashlib.sha1("\n".join(fps).encode()).hexdigest(),
+            "template": "t1", "category": "nuclei", "title": "Name for t1",
+            "fps": fps, "hosts": ["a.com", "b.com"],
+        })
+
+    def test_single_host_is_not_clustered(self):
+        findings = [self._f(url="https://a.com/one"), self._f(url="https://a.com/two")]
+        self.assertEqual(report.cluster(findings), [])
+
+    def test_ports_and_schemes_do_not_make_extra_hosts(self):
+        findings = [
+            self._f(host="a.com", url="https://a.com/x"),
+            self._f(host="A.com:8443", url="https://a.com:8443/x"),
+            self._f(host="https://a.com", url="http://a.com/x"),
+        ]
+        self.assertEqual(report.cluster(findings), [])
+
+    def test_groups_by_category_and_numeric_or_uuid_path(self):
+        findings = [
+            self._f("t1", "a.com", "https://a.com/users/17/edit?x=1"),
+            self._f("t2", "b.com",
+                    "https://b.com/users/9f1c2d3e-0a1b-4c5d-8e9f-001122334455/edit/"),
+        ]
+        out = report.cluster(findings)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["template"], "")  # members disagree
+        self.assertEqual(out[0]["title"], "Nuclei findings at /users/{id}/edit")
+        self.assertEqual(out[0]["hosts"], ["a.com", "b.com"])
+
+    def test_different_categories_on_one_path_stay_apart(self):
+        findings = [self._f("t1", "a.com"), self._f("cors-misconfiguration:x", "b.com")]
+        self.assertEqual(report.cluster(findings), [])
+
+    def test_schemeless_urls_drop_the_host(self):
+        findings = [self._f("tls:a", "a.com", "a.com:443"),
+                    self._f("tls:b", "b.com", "b.com:443")]
+        out = report.cluster(findings)
+        self.assertEqual([c["category"] for c in out], ["tls"])
+
+    def test_stable_under_input_reordering(self):
+        findings = [self._f(host="a.com", name="B name"), self._f(host="b.com", name="A name"),
+                    self._f("t2", "c.com", "https://c.com/y"),
+                    self._f("t2", "d.com", "https://d.com/y", severity="low")]
+        self.assertEqual(report.cluster(findings), report.cluster(findings[::-1]))
+
+    def test_report_writes_clusters_json_and_leaves_findings_json_alone(self):
+        findings = [self._f(host="a.com"), self._f(host="b.com")]
+        with tempfile.TemporaryDirectory() as d:
+            report.write_findings_report(Path(d), "a.com", findings, [])
+            written = json.loads((Path(d) / "clusters.json").read_text())
+            self.assertEqual(written, {"v": 1, "clusters": report.cluster(findings)})
+            self.assertEqual(json.loads((Path(d) / "findings.json").read_text()), findings)
+
+    def test_clusters_json_written_when_empty(self):
+        with tempfile.TemporaryDirectory() as d:
+            report.write_findings_report(Path(d), "a.com", [], [])
+            self.assertEqual(json.loads((Path(d) / "clusters.json").read_text()),
+                             {"v": 1, "clusters": []})
 
 
 class TestDedupe(unittest.TestCase):
