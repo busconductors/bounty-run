@@ -6,13 +6,13 @@ from runner import stage_registry as sr
 # The exact literal that lived in cli.py before the registry.
 LEGACY_STAGE_IDS = ["subs", "panel", "live", "cf", "origin", "nmap", "waf", "dork", "tls",
                     "nikto", "vuln", "content", "api", "param", "secret", "metis",
-                    "headers", "cors", "tech", "headi", "noauth", "shots"]
-LEGACY_OPT_IN = {"nmap", "tls", "nikto", "metis", "headi", "noauth", "shots"}
+                    "headers", "cors", "tech", "headi", "noauth", "shots", "svcenum"]
+LEGACY_OPT_IN = {"nmap", "tls", "nikto", "metis", "headi", "noauth", "shots", "svcenum"}
 
 
 def _args(**kw):
     ns = argparse.Namespace(nmap=False, tls=False, nikto=False, metis=False, headi=False, noauth=False,
-                            shots=False)
+                            shots=False, svcenum=False)
     for k, v in kw.items():
         setattr(ns, k, v)
     return ns
@@ -28,7 +28,7 @@ class TestParity:
         assert sr.STAGE_IDS == LEGACY_STAGE_IDS
 
     def test_total_stages(self):
-        assert sr.TOTAL_STAGES == 22
+        assert sr.TOTAL_STAGES == 23
 
     def test_opt_in_set_identical(self):
         assert sr.OPT_IN_STAGES == LEGACY_OPT_IN
@@ -50,16 +50,24 @@ class TestParity:
         spec = sr.SPEC["shots"]
         assert (spec.num, spec.title, spec.tier) == (22, "WEB SCREENSHOTS", sr.Tier.ACTIVE)
         assert spec.opt_in_flag == "shots" and spec.parent is None
-        assert sr.STAGE_IDS[-1] == "shots" and sr.STAGE_IDS.index("shots") > sr.STAGE_IDS.index("tech")
+        assert sr.STAGE_IDS[-2] == "shots" and sr.STAGE_IDS.index("shots") > sr.STAGE_IDS.index("tech")
         assert sr.stage_allowed(spec, _args(), set()) == (False, None)
         assert sr.stage_allowed(spec, _args(shots=True), set())[0] is True
+
+    def test_svcenum_is_appended_opt_in_stage_23_after_shots(self):
+        spec = sr.SPEC["svcenum"]
+        assert (spec.num, spec.title, spec.tier) == (23, "SERVICE ENUMERATION", sr.Tier.INTRUSIVE)
+        assert spec.opt_in_flag == "svcenum" and spec.parent is None
+        assert sr.STAGE_IDS[-1] == "svcenum" and sr.STAGE_IDS[-2] == "shots"
+        assert sr.stage_allowed(spec, _args(), set()) == (False, None)
+        assert sr.stage_allowed(spec, _args(svcenum=True), set())[0] is True
 
     def test_planned_default(self):
         args, skip = _args(), set()
         assert sr.planned(args, skip) == _legacy_planned(args, skip)
 
     def test_planned_all_opt_in(self):
-        args = _args(nmap=True, tls=True, nikto=True, metis=True, headi=True, noauth=True, shots=True)
+        args = _args(nmap=True, tls=True, nikto=True, metis=True, headi=True, noauth=True, shots=True, svcenum=True)
         skip = set()
         assert sr.planned(args, skip) == _legacy_planned(args, skip)
 

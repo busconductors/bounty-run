@@ -21,7 +21,7 @@ const capError = "3 runs already active — wait or cancel one"
 
 // stageIDs mirrors runner/cli.py STAGE_IDS (pipeline order, same names as --skip).
 var stageIDs = []string{"subs", "panel", "live", "cf", "origin", "nmap", "waf", "dork", "tls", "nikto",
-	"vuln", "content", "api", "param", "secret", "metis", "headers", "cors", "tech", "headi", "noauth", "shots"}
+	"vuln", "content", "api", "param", "secret", "metis", "headers", "cors", "tech", "headi", "noauth", "shots", "svcenum"}
 
 // stageToggle is one row of the Custom list: an engine stage, a sub-step
 // (origin_deep, a --skip token) or a modifier flag (amass, nmap-full, naabu).
@@ -58,6 +58,7 @@ var toggles = []stageToggle{
 	{"headi", "169 req/URL · intrusive"},
 	{"noauth", "unauth interface exposure · intrusive"},
 	{"shots", "web screenshots · needs chromium or playwright"},
+	{"svcenum", "service enumeration (DNS AXFR, open resolver) · intrusive · needs dig"},
 	{"allow-private", "authorize scanning private/RFC1918 ip/cidr seeds"},
 	{"allow-public", "authorize scanning public ip/cidr seeds"},
 }
@@ -65,7 +66,7 @@ var toggles = []stageToggle{
 // optInFlags are toggles that turn on an engine flag instead of being skipped
 // when off; the engine leaves them off by default.
 var optInFlags = map[string]bool{"amass": true, "nmap-full": true, "naabu": true, "nmap": true, "tls": true,
-	"nikto": true, "metis": true, "headi": true, "noauth": true, "shots": true, "allow-private": true, "allow-public": true}
+	"nikto": true, "metis": true, "headi": true, "noauth": true, "shots": true, "svcenum": true, "allow-private": true, "allow-public": true}
 
 type preset struct {
 	id, label, desc string
@@ -113,7 +114,7 @@ func applyToggles(o *engine.Options, on []string) {
 	o.Amass, o.Nmap, o.NmapFull = enabled("amass"), enabled("nmap"), enabled("nmap-full")
 	o.Naabu = enabled("naabu")
 	o.TLS, o.Nikto, o.Metis, o.Headi = enabled("tls"), enabled("nikto"), enabled("metis"), enabled("headi")
-	o.Noauth, o.Shots = enabled("noauth"), enabled("shots")
+	o.Noauth, o.Shots, o.Svcenum = enabled("noauth"), enabled("shots"), enabled("svcenum")
 	o.AllowPrivate, o.AllowPublic = enabled("allow-private"), enabled("allow-public")
 	o.Skip = nil
 	for _, t := range toggles {

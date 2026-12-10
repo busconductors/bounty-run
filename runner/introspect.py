@@ -68,7 +68,7 @@ TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec("dnsx", ("subs",), _GO.format("projectdiscovery/dnsx/cmd/dnsx"),
              install_methods=(("go", _GO_PKG.format("projectdiscovery/dnsx/cmd/dnsx")),),
              optional=True, probe=_PD_PROBE, version_re=_LABELLED),
-    ToolSpec("dig", ("origin",), _APT.format("dnsutils"),
+    ToolSpec("dig", ("origin", "svcenum"), _APT.format("dnsutils"),
              install_methods=(("apt", "dnsutils"),), probe=("-v",),
              version_re=r"DiG " + _GENERIC),
     ToolSpec("curl", ("origin", "origin_deep", "param"), _APT.format("curl"),

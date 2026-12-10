@@ -285,3 +285,45 @@ def test_shots_gets_nmap_web_urls(tmp_path):
         scope._active = None
     assert shots.call_args.kwargs["extra_urls"] == ["http://93.184.216.34:8080/", "https://93.184.216.34:8443/"]
 
+
+
+def _run_svcenum_pipeline(tmp_path, argv, *, services=None):
+    from unittest import mock
+
+    args = cli.build_parser().parse_args(
+        ["example.com", *argv, "--skip",
+         "panel,secret,cors,param,api,cf,origin,dork,waf,tls,nikto,content,headers,headi,metis,vuln,tech,ports,shots"])
+    st = cli.RunState("example.com")
+
+    def fake_nmap(target, outdir, rows, origins, **kw):
+        (outdir / "nmap_services.json").write_text(json.dumps({"v": 1, "services": services or []}))
+        return []
+
+    rows = [{"host": "www.example.com", "ip": "93.184.216.34", "status": 200, "server": "",
+             "cloudflare": False, "url": "https://www.example.com/"}]
+    svc = mock.Mock(return_value=[])
+    with mock.patch.object(cli.stages, "live_hosts", return_value=rows), \
+         mock.patch.object(cli.stages, "subdomain_enum", return_value=["www.example.com"]), \
+         mock.patch.object(cli.nmap_scan, "nmap_scan", side_effect=fake_nmap), \
+         mock.patch.object(cli.stages, "_host_allowed", return_value=True), \
+         mock.patch.object(cli.svc_enum, "svc_enum", svc), \
+         mock.patch.object(cli, "write_summary"), mock.patch.object(cli.report, "write_findings_report"):
+        cli._pipeline(args, "example.com", tmp_path, set(args.skip.split(",")), st)
+    return svc
+
+
+def test_svcenum_runs_only_when_opted_in(tmp_path):
+    assert not _run_svcenum_pipeline(tmp_path, []).called
+
+
+def test_svcenum_gets_checks_flag_and_nmap_services(tmp_path):
+    svcs = [{"ip": "93.184.216.34", "port": 389, "proto": "tcp", "name": "ldap"}]
+    svc = _run_svcenum_pipeline(tmp_path, ["--svcenum", "--svcenum-checks", "dns,smb", "--nmap"], services=svcs)
+    kw = svc.call_args.kwargs
+    assert svc.call_args.args[0] == "example.com"
+    assert kw["checks"] == "dns,smb" and kw["services"] == svcs and callable(kw["allowed"])
+
+
+def test_svcenum_without_nmap_has_no_services(tmp_path):
+    kw = _run_svcenum_pipeline(tmp_path, ["--svcenum"]).call_args.kwargs
+    assert "services" not in kw and kw["checks"] is None

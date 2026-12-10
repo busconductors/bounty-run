@@ -58,6 +58,7 @@ class TestLabels:
             "nikto": "Nikto findings",
             "san": "Certificate SAN leads",
             "shots": "Screenshots",
+            "svc": "Service exposure",
         }
         assert {c.key: c.label for c in categories.CATEGORIES} == expected
 
@@ -122,3 +123,9 @@ def test_screenshot_category():
     cat = categories.classify("screenshot:example.com:443")
     assert (cat.key, cat.label, cat.recon) == ("shots", "Screenshots", True)
     assert categories.classify("screenshot").key == "nuclei"
+
+
+def test_service_exposure_category():
+    from runner import categories
+    cat = categories.classify("svc:dns:axfr")
+    assert (cat.key, cat.label, cat.recon) == ("svc", "Service exposure", False)
