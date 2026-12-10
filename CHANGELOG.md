@@ -3,7 +3,15 @@
 All notable changes to Bounty Runner are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.7.0] - 2026-12-10
+
+### Added
+
+- **nmap service extraction** — parse http-title, ssl-cert (CN/SAN/expiry), smb-os-discovery and OS match from nmap XML, and emit a machine-readable `nmap_services.json`.
+- **tracker fingerprint upsert** — findings carry a stable fingerprint with first/last-seen and seen-count; ingest is idempotent; `track list --json` and `track update --fp`.
+- **deterministic finding clusters** — root-cause grouping by template and normalized path, written as `clusters.json` and rendered as grouped cards.
+- **report regeneration** — `bounty-run report <run-dir>` rebuilds reports from persisted `run_state.json`, with an optional AI overlay for narrative and executive summary.
+- **stage-parity contract test** — `contract/stages.v1.json` pins the stage list so registry/TUI/core drift fails CI.
 
 ## [1.6.1] - 2026-11-30
 
