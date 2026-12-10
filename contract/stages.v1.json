@@ -1,0 +1,156 @@
+[
+  {
+    "id": "subs",
+    "num": 1,
+    "tier": "passive",
+    "opt_in": false,
+    "parent": null
+  },
+  {
+    "id": "panel",
+    "num": 2,
+    "tier": "passive",
+    "opt_in": false,
+    "parent": null
+  },
+  {
+    "id": "live",
+    "num": 3,
+    "tier": "active",
+    "opt_in": false,
+    "parent": null
+  },
+  {
+    "id": "cf",
+    "num": 4,
+    "tier": "active",
+    "opt_in": false,
+    "parent": null
+  },
+  {
+    "id": "origin",
+    "num": 5,
+    "tier": "active",
+    "opt_in": false,
+    "parent": null
+  },
+  {
+    "id": "origin_deep",
+    "num": 5,
+    "tier": "active",
+    "opt_in": false,
+    "parent": "origin"
+  },
+  {
+    "id": "nmap",
+    "num": 6,
+    "tier": "intrusive",
+    "opt_in": true,
+    "parent": null
+  },
+  {
+    "id": "waf",
+    "num": 7,
+    "tier": "active",
+    "opt_in": false,
+    "parent": null
+  },
+  {
+    "id": "dork",
+    "num": 8,
+    "tier": "passive",
+    "opt_in": false,
+    "parent": null
+  },
+  {
+    "id": "tls",
+    "num": 9,
+    "tier": "active",
+    "opt_in": true,
+    "parent": null
+  },
+  {
+    "id": "nikto",
+    "num": 10,
+    "tier": "intrusive",
+    "opt_in": true,
+    "parent": null
+  },
+  {
+    "id": "vuln",
+    "num": 11,
+    "tier": "active",
+    "opt_in": false,
+    "parent": null
+  },
+  {
+    "id": "content",
+    "num": 12,
+    "tier": "active",
+    "opt_in": false,
+    "parent": null
+  },
+  {
+    "id": "api",
+    "num": 13,
+    "tier": "active",
+    "opt_in": false,
+    "parent": null
+  },
+  {
+    "id": "param",
+    "num": 14,
+    "tier": "intrusive",
+    "opt_in": false,
+    "parent": null
+  },
+  {
+    "id": "secret",
+    "num": 15,
+    "tier": "active",
+    "opt_in": false,
+    "parent": null
+  },
+  {
+    "id": "metis",
+    "num": 16,
+    "tier": "intrusive",
+    "opt_in": true,
+    "parent": null
+  },
+  {
+    "id": "headers",
+    "num": 17,
+    "tier": "active",
+    "opt_in": false,
+    "parent": null
+  },
+  {
+    "id": "cors",
+    "num": 18,
+    "tier": "active",
+    "opt_in": false,
+    "parent": null
+  },
+  {
+    "id": "tech",
+    "num": 19,
+    "tier": "active",
+    "opt_in": false,
+    "parent": null
+  },
+  {
+    "id": "headi",
+    "num": 20,
+    "tier": "intrusive",
+    "opt_in": true,
+    "parent": null
+  },
+  {
+    "id": "noauth",
+    "num": 21,
+    "tier": "intrusive",
+    "opt_in": true,
+    "parent": null
+  }
+]

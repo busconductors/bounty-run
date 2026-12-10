@@ -19,6 +19,7 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 from . import __version__, headi_scan, paths, stage_registry
 from .http_headers import SHCHECK
@@ -259,10 +260,25 @@ def version_report() -> dict:
     return {"schema": SCHEMA, "engine_version": __version__, "events_schema": EVENTS_SCHEMA}
 
 
+FIXTURE_PATH = Path(__file__).resolve().parent.parent / "contract" / "stages.v1.json"
+
+
+def stages_fixture_text() -> str:
+    """Canonical text of contract/stages.v1.json (checked by tests/test_stage_registry.py)."""
+    rows = [{"id": s.id, "num": s.num, "tier": s.tier.name.lower(),
+             "opt_in": s.opt_in_flag is not None, "parent": s.parent}
+            for s in stage_registry.STAGES]
+    return json.dumps(rows, indent=2) + "\n"
+
+
 _REPORTS = {"stages": stages_report, "doctor": doctor_report, "version": version_report}
 
 
 def main(argv: list[str]) -> int:
+    if argv == ["--stages-fixture"]:
+        FIXTURE_PATH.write_text(stages_fixture_text())
+        print(f"wrote {FIXTURE_PATH}")
+        return 0
     if len(argv) != 1 or argv[0] not in _REPORTS:
         shown = " ".join(argv) or "(none)"
         print(f"bounty-run introspect: unknown subcommand: {shown} "
@@ -270,3 +286,7 @@ def main(argv: list[str]) -> int:
         return 2
     sys.stdout.write(json.dumps(_REPORTS[argv[0]](), separators=(",", ":")) + "\n")
     return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

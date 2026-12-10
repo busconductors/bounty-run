@@ -68,3 +68,21 @@ class TestGate:
         ok, _ = sr.stage_allowed(sr.SPEC["vuln"], _args(no_oast=True), set())
         assert ok is True
         assert sr.oast_enabled(_args(no_oast=True)) is False
+
+
+class TestContractFixture:
+    """contract/stages.v1.json is the cross-language stage list the Go modules test against."""
+
+    def test_fixture_matches_registry(self):
+        from pathlib import Path
+
+        from runner import introspect
+
+        path = Path(__file__).resolve().parent.parent / "contract" / "stages.v1.json"
+        assert path.is_file(), (
+            "contract/stages.v1.json is missing; regenerate with "
+            "`python -m runner.introspect --stages-fixture`")
+        assert path.read_text() == introspect.stages_fixture_text(), (
+            "contract/stages.v1.json differs from runner.stage_registry.STAGES; regenerate with "
+            "`python -m runner.introspect --stages-fixture` and update every parity site "
+            "(tui stageIDs/optInFlags/toggles, core Options/Argv/presets)")
