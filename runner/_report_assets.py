@@ -1364,3 +1364,147 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')modal.hidden
 sel.addEventListener('change',apply);txt.addEventListener('input',apply);
 })();
 """
+
+
+# -- findings field-query filter ----------------------------------------------
+# Pure parser/evaluator.  Exposed as ``globalThis.BRFilterDSL`` so the node:test
+# suite (tests/js/filter_dsl.test.mjs) can load this exact string.
+FILTER_DSL_JS = r"""
+(function(root){
+var FIELDS=['host','port','severity','template','category','status'];
+var EXACT={port:1,severity:1,status:1};
+function fail(m){throw new Error(m);}
+function tokenize(q){
+ var t=[],i=0,n=q.length;
+ while(i<n){
+  var c=q.charAt(i);
+  if(/\s/.test(c)){i++;continue;}
+  if(c==='('||c===')'){t.push({k:c});i++;continue;}
+  var j=i;
+  while(j<n&&!/[\s():]/.test(q.charAt(j)))j++;
+  var word=q.substring(i,j);
+  if(q.charAt(j)!==':'){
+   if(word==='AND'||word==='OR'||word==='NOT'){t.push({k:word});i=j;continue;}
+   fail(word?'expected field:value near "'+word+'"':'unexpected ":"');
+  }
+  if(FIELDS.indexOf(word)<0)fail('unknown field "'+word+'"');
+  j++;
+  var ch=q.charAt(j),v;
+  if(ch==='"'||ch==="'"){
+   var s='',closed=false;j++;
+   while(j<n){
+    var d=q.charAt(j);
+    if(d==='\\'&&j+1<n){s+=q.charAt(j+1);j+=2;continue;}
+    if(d===ch){closed=true;j++;break;}
+    s+=d;j++;
+   }
+   if(!closed)fail('unterminated quote');
+   v={text:s};
+  }else if(ch==='/'){
+   var p='',ok=false;j++;
+   while(j<n){
+    var e=q.charAt(j);
+    if(e==='\\'&&j+1<n){p+=e+q.charAt(j+1);j+=2;continue;}
+    if(e==='/'){ok=true;j++;break;}
+    p+=e;j++;
+   }
+   if(!ok)fail('unterminated regex');
+   var fl='';
+   while(j<n&&/[a-z]/.test(q.charAt(j))){fl+=q.charAt(j);j++;}
+   try{v={re:new RegExp(p,fl)};}catch(x){fail('invalid regex: '+p);}
+  }else{
+   var k=j;
+   while(k<n&&!/[\s)]/.test(q.charAt(k)))k++;
+   var b=q.substring(j,k);
+   if(!b)fail('missing value for "'+word+'"');
+   v={text:b};j=k;
+  }
+  t.push({k:'term',field:word,v:v});
+  i=j;
+ }
+ return t;
+}
+function parse(q){
+ var t=tokenize(String(q==null?'':q)),p=0;
+ if(!t.length)return null;
+ function peek(){return t[p]?t[p].k:null;}
+ function pOr(){
+  var l=pAnd();
+  while(peek()==='OR'){p++;l={op:'or',a:l,b:pAnd()};}
+  return l;
+ }
+ function pAnd(){
+  var l=pNot();
+  for(;;){
+   if(peek()==='AND'){p++;l={op:'and',a:l,b:pNot()};}
+   else if(peek()==='NOT'||peek()==='('||peek()==='term'){l={op:'and',a:l,b:pNot()};}
+   else return l;
+  }
+ }
+ function pNot(){
+  if(peek()==='NOT'){p++;return {op:'not',a:pNot()};}
+  return pAtom();
+ }
+ function pAtom(){
+  var x=t[p];
+  if(!x)fail('unexpected end of query');
+  if(x.k==='('){
+   p++;var e=pOr();
+   if(peek()!==')')fail('missing ")"');
+   p++;return e;
+  }
+  if(x.k==='term'){p++;return {op:'term',field:x.field,v:x.v};}
+  fail('unexpected "'+x.k+'"');
+ }
+ var ast=pOr();
+ if(p<t.length)fail('unexpected "'+t[p].k+'"');
+ return ast;
+}
+function evaluate(a,rec){
+ if(!a)return true;
+ switch(a.op){
+  case 'or':return evaluate(a.a,rec)||evaluate(a.b,rec);
+  case 'and':return evaluate(a.a,rec)&&evaluate(a.b,rec);
+  case 'not':return !evaluate(a.a,rec);
+ }
+ var val=String(rec[a.field]==null?'':rec[a.field]);
+ if(a.v.re){a.v.re.lastIndex=0;return a.v.re.test(val);}
+ var x=val.toLowerCase(),y=a.v.text.toLowerCase();
+ return EXACT[a.field]?x===y:x.indexOf(y)>=0;
+}
+root.BRFilterDSL={FIELDS:FIELDS,parse:parse,evaluate:evaluate};
+})(typeof globalThis!=='undefined'?globalThis:this);
+"""
+
+FILTER_UI_JS = """
+(function(){
+var q=document.getElementById('brf-q'),err=document.getElementById('brf-err');
+if(!q||!err||!window.BRFilterDSL)return;
+var rows=Array.prototype.slice.call(document.querySelectorAll('.brf-row'));
+function rec(r){
+ var o={};
+ window.BRFilterDSL.FIELDS.forEach(function(f){o[f]=r.getAttribute('data-'+f)||'';});
+ return o;
+}
+function run(){
+ var ast;
+ try{ast=window.BRFilterDSL.parse(q.value);}
+ catch(e){
+  err.textContent=e.message;err.hidden=false;
+  rows.forEach(function(r){r.hidden=false;});
+  return;
+ }
+ err.textContent='';err.hidden=true;
+ rows.forEach(function(r){r.hidden=!window.BRFilterDSL.evaluate(ast,rec(r));});
+}
+q.addEventListener('input',run);
+})();
+"""
+
+FILTER_CSS = """
+.brf-box{margin:8px 0 16px}
+.brf-box input{width:100%;background:#151516;color:#d6d6d3;border:1px solid #333336;
+padding:6px 10px;font:12px/18px 'JetBrains Mono',monospace}
+.brf-box .brf-err{color:#ff4d42;font-size:12px;margin-top:4px}
+.brf-box .brf-err[hidden],.brf-row[hidden]{display:none}
+"""

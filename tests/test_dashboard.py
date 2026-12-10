@@ -117,7 +117,8 @@ class TestWriteRunSummary(DashboardTestCase):
             "url": "https://example.com/a", "host": "example.com", "evidence": "",
         }
         doc = self._summary(findings=[finding]).read_text()
-        self.assertNotIn("<script", doc)
+        # Inline scripts (filter DSL) are allowed; external ones are not.
+        self.assertNotRegex(doc, r"<script[^>]*\ssrc=")
         self.assertNotRegex(doc, r'(?:src|href)=["\']?https?://')
 
     def test_empty_findings_state(self):
@@ -383,3 +384,75 @@ class ScreenshotGalleryTests(unittest.TestCase):
             (run / "screenshots" / "a_80.png").write_bytes(b"\x89PNG")
             html = dashboard_mod._screenshots_html(run)
         self.assertIn('data-run-id="example.com/20260101"', html)
+
+
+def _summary_html(findings):
+    with tempfile.TemporaryDirectory() as d:
+        out = write_run_summary(d, "example.com", findings, [], [], run_time="t",
+                                subdomains=0, live_hosts=0, cloudflare=False)
+        return out.read_text()
+
+
+class FindingsFilterMarkupTests(unittest.TestCase):
+    FINDINGS = [
+        {"severity": "high", "template": "panel:grafana", "name": "Grafana",
+         "host": "a.example.com", "url": "https://a.example.com:8443/login"},
+        {"severity": "low", "template": "tls:weak-cipher", "name": "TLS",
+         "host": "b.example.com", "url": "http://b.example.com/"},
+    ]
+
+    def test_rows_carry_data_attributes(self):
+        html = _summary_html(self.FINDINGS)
+        self.assertIn('data-host="a.example.com"', html)
+        self.assertIn('data-port="8443"', html)
+        self.assertIn('data-severity="high"', html)
+        self.assertIn('data-template="panel:grafana"', html)
+        self.assertIn('data-category="panel"', html)
+        self.assertIn('data-status="new"', html)
+        self.assertIn('data-port="80"', html)
+        self.assertIn('data-category="tls"', html)
+
+    def test_attributes_are_escaped(self):
+        f = [{"severity": "high", "template": 't"><script>x', "name": "n",
+              "host": 'h"><b>', "url": ""}]
+        html = _summary_html(f)
+        self.assertNotIn('data-host="h"><b>', html)
+        self.assertIn("&quot;", html)
+
+    def test_filter_box_and_script_present_offline(self):
+        html = _summary_html(self.FINDINGS)
+        for needle in ('id="brf-q"', 'id="brf-err"', "BRFilterDSL"):
+            self.assertIn(needle, html)
+        for bad in ("fetch(", "XMLHttpRequest", "<link", "src=\"http"):
+            self.assertNotIn(bad, html)
+
+    def test_no_filter_box_without_findings(self):
+        self.assertNotIn('id="brf-q"', _summary_html([]))
+
+    def test_assets_expose_dsl(self):
+        from runner import _report_assets as a
+        self.assertIn("BRFilterDSL", a.FILTER_DSL_JS)
+        self.assertIn("globalThis", a.FILTER_DSL_JS)
+        for field in ("host", "port", "severity", "template", "category", "status"):
+            self.assertIn(field, a.FILTER_DSL_JS)
+
+
+class FilterDslJsTests(unittest.TestCase):
+    """Run the node:test suite against the JS shipped in _report_assets."""
+
+    def test_node_suite(self):
+        import os
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node not on PATH")
+        from runner import _report_assets as a
+        suite = Path(__file__).resolve().parent / "js" / "filter_dsl.test.mjs"
+        with tempfile.TemporaryDirectory() as d:
+            js = Path(d) / "filter_dsl.js"
+            js.write_text(a.FILTER_DSL_JS)
+            env = dict(os.environ, BR_FILTER_DSL_JS=str(js))
+            r = subprocess.run([node, "--test", str(suite)], env=env,
+                               capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
