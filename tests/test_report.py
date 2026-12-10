@@ -83,9 +83,19 @@ class TestCluster(unittest.TestCase):
         findings = [self._f("t1", "a.com"), self._f("cors-misconfiguration:x", "b.com")]
         self.assertEqual(report.cluster(findings), [])
 
+    def test_site_root_is_not_a_path_group_but_templates_still_group(self):
+        tech = self._f("tech-detect", "a.com", "https://a.com/")
+        exposure = self._f("git-config-exposure", "b.com", "https://b.com/")
+        self.assertEqual(report.cluster([tech, exposure]), [])
+
+        other = self._f("tech-detect", "b.com", "https://b.com/")
+        out = report.cluster([tech, exposure, other])
+        self.assertEqual([(c["template"], c["hosts"]) for c in out],
+                         [("tech-detect", ["a.com", "b.com"])])
+
     def test_schemeless_urls_drop_the_host(self):
-        findings = [self._f("tls:a", "a.com", "a.com:443"),
-                    self._f("tls:b", "b.com", "b.com:443")]
+        findings = [self._f("tls:a", "a.com", "a.com:443/x"),
+                    self._f("tls:b", "b.com", "b.com:443/x")]
         out = report.cluster(findings)
         self.assertEqual([c["category"] for c in out], ["tls"])
 

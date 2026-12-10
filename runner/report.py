@@ -69,7 +69,8 @@ def cluster(findings: list[dict]) -> list[dict]:
             continue
         category = categories.classify(template)
         by_template.setdefault(template, []).append(member)
-        by_path.setdefault((category.key, path), []).append(member)
+        if path != "/":  # the site root is shared by every host, not a root cause
+            by_path.setdefault((category.key, path), []).append(member)
 
     out: dict = {}
     groups = [(None, m) for m in by_template.values()]
