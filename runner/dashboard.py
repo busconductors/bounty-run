@@ -11,9 +11,11 @@ data into the DOM.
 
 import base64
 import html
+import re
 from collections import Counter
 from pathlib import Path
 
+from . import _report_assets as _a
 from . import categories, evidence, finding, report, tracker
 from . import narrative as narrative_mod
 
@@ -897,9 +899,47 @@ SHOT_MAX_COUNT = 24
 SHOT_MAX_BYTES = 1_500_000
 
 
-def _screenshots_html(outdir) -> str:
-    """Thumbnail grid of ``<outdir>/screenshots/*.png`` ('' when there are none)."""
-    shots = sorted(Path(outdir).glob("screenshots/*.png"))
+def _status_class(code) -> str:
+    """HTTP status class ('2xx'..'5xx') for a status code, else 'unknown'."""
+    try:
+        n = int(str(code).strip())
+    except (TypeError, ValueError):
+        return "unknown"
+    return f"{n // 100}xx" if 200 <= n < 600 else "unknown"
+
+
+def _shot_status_classes(findings) -> dict:
+    """Map screenshot name (``host_port``) -> status class from finding data.
+
+    The shots stage does not record the HTTP status itself, so this reads an
+    optional ``status_code`` / ``http_status`` / ``status`` field carried by the
+    ``screenshot:<host>:<port>`` finding; absent data yields ``unknown``.
+    """
+    out = {}
+    for f in findings or []:
+        tmpl = str(f.get("template") or "")
+        if not tmpl.startswith("screenshot:"):
+            continue
+        host, _, port = tmpl[len("screenshot:"):].rpartition(":")
+        name = re.sub(r"[^A-Za-z0-9._-]", "_", f"{host}_{port}")
+        for k in ("status_code", "http_status", "status"):
+            cls = _status_class(f.get(k))
+            if cls != "unknown":
+                out[name] = cls
+                break
+    return out
+
+
+def _screenshots_html(outdir, findings=None) -> str:
+    """Filterable screenshot gallery for ``<outdir>/screenshots/*.png``.
+
+    Returns '' when there are none.  Client behaviour (status-class and text
+    filters, click-to-enlarge modal, per-run "reviewed" checkboxes kept in
+    ``localStorage``) is inline and fully offline.
+    """
+    outdir = Path(outdir)
+    classes = _shot_status_classes(findings)
+    shots = sorted(outdir.glob("screenshots/*.png"))
     cells = []
     for p in shots:
         try:
@@ -909,18 +949,32 @@ def _screenshots_html(outdir) -> str:
         except OSError:
             continue
         label = esc(p.stem)
+        cls = classes.get(p.stem, "unknown")
         cells.append(
-            f'<figure style="margin:0;max-width:240px"><img alt="{label}" '
+            f'<figure class="brg-item" data-name="{label}" data-key="{label}" '
+            f'data-status-class="{cls}"><img alt="{label}" '
             f'src="data:image/png;base64,{data}" '
             'style="width:100%;max-width:240px;height:auto;border:1px solid #888"/>'
-            f'<figcaption><code>{label}</code></figcaption></figure>')
+            f'<figcaption><code>{label}</code> '
+            '<label><input type="checkbox" class="brg-check"> reviewed</label>'
+            '</figcaption></figure>')
         if len(cells) >= SHOT_MAX_COUNT:
             break
     if not cells:
         return ""
-    return ('<div class=field><span class=k>Screenshots ({})</span>'
-            '<div style="display:flex;flex-wrap:wrap;gap:12px">{}</div></div>'.format(
-                len(cells), "".join(cells)))
+    run_id = f"{outdir.parent.name}/{outdir.name}"
+    options = "".join(f'<option value="{c}">{c}</option>'
+                      for c in ("2xx", "3xx", "4xx", "5xx", "unknown"))
+    return (
+        f'<div class="field" id="brg" data-run-id="{esc(run_id)}">'
+        f'<span class="k">Screenshots ({len(cells)})</span>'
+        '<div class="brg-bar"><select id="brg-status" aria-label="status class">'
+        f'<option value="">all statuses</option>{options}</select>'
+        '<input id="brg-text" type="search" placeholder="filter by host" '
+        'aria-label="filter screenshots"></div>'
+        f'<div class="brg-grid">{"".join(cells)}</div>'
+        '<div id="brg-modal" hidden></div></div>'
+        f"<style>{_a.GALLERY_CSS}</style><script>{_a.GALLERY_JS}</script>")
 
 
 def _appendix_raw_panels(origins, content, cloudflare) -> str:
@@ -1015,7 +1069,7 @@ def write_run_summary(outdir, target, findings, content, origins, *,
         + "".join(cards)
         + engagement_report.render_appendix(
             provenance, _appendix_raw_panels(origins, content, cloudflare)
-            + _screenshots_html(outdir))
+            + _screenshots_html(outdir, unique))
     )
     doc = engagement_report.render_document(
         title=(engagement or "").strip() or "Engagement Report", body=body)

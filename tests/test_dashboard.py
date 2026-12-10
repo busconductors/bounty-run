@@ -330,3 +330,56 @@ class ScreenshotGridTests(unittest.TestCase):
             out = write_run_summary(d, "example.com", [], [], [], run_time="t", subdomains=0,
                                     live_hosts=0, cloudflare=False)
             self.assertIn("a.example.com_443", out.read_text())
+
+
+class ScreenshotGalleryTests(unittest.TestCase):
+    def _gallery(self, findings=None, names=("a.example.com_443", "b.example.com_80")):
+        with tempfile.TemporaryDirectory() as d:
+            shots = Path(d) / "screenshots"
+            shots.mkdir()
+            for n in names:
+                (shots / f"{n}.png").write_bytes(b"\x89PNG\r\n\x1a\nDATA")
+            return dashboard_mod._screenshots_html(Path(d), findings)
+
+    def test_gallery_controls_and_assets(self):
+        html = self._gallery()
+        for needle in ('id="brg"', 'id="brg-status"', 'id="brg-text"',
+                       'id="brg-modal"', "localStorage", "brg-reviewed"):
+            self.assertIn(needle, html)
+        self.assertEqual(html.count("<img"), 2)
+
+    def test_gallery_no_external_references(self):
+        html = self._gallery()
+        for bad in ("http://", "https://", "fetch(", "XMLHttpRequest", "<link"):
+            self.assertNotIn(bad, html)
+
+    def test_localstorage_is_guarded(self):
+        html = self._gallery()
+        self.assertIn("try{", html.replace(" ", ""))
+        self.assertIn("catch", html)
+
+    def test_status_class_from_finding_data(self):
+        findings = [
+            {"template": "screenshot:a.example.com:443", "status_code": 404},
+            {"template": "screenshot:b.example.com:80", "status": "200"},
+        ]
+        html = self._gallery(findings)
+        self.assertIn('data-status-class="4xx"', html)
+        self.assertIn('data-status-class="2xx"', html)
+
+    def test_status_class_unknown_when_absent(self):
+        html = self._gallery()
+        self.assertIn('data-status-class="unknown"', html)
+
+    def test_item_attributes_escaped(self):
+        html = self._gallery(names=("x_80",))
+        self.assertIn('data-name="x_80"', html)
+        self.assertIn('data-key="x_80"', html)
+
+    def test_run_id_attribute(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = Path(d) / "example.com" / "20260101"
+            (run / "screenshots").mkdir(parents=True)
+            (run / "screenshots" / "a_80.png").write_bytes(b"\x89PNG")
+            html = dashboard_mod._screenshots_html(run)
+        self.assertIn('data-run-id="example.com/20260101"', html)

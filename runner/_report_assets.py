@@ -1309,3 +1309,58 @@ LOGO_INK_SVG = (
     "ZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMkExRjFBIiBzdHJva2Utd2lkdGg9IjI0IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9r"
     "ZS1saW5lam9pbj0icm91bmQiLz48L2c+PC9nPjwvc3ZnPg=="
 )
+
+
+# -- screenshot gallery (pure client-side, no external assets) ---------------
+GALLERY_CSS = """
+#brg .brg-bar{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 12px;align-items:center}
+#brg .brg-bar select,#brg .brg-bar input{background:#151516;color:#d6d6d3;
+border:1px solid #333336;padding:4px 8px;font:inherit}
+#brg .brg-grid{display:flex;flex-wrap:wrap;gap:12px}
+#brg .brg-item{margin:0;max-width:240px}
+#brg .brg-item img{width:100%;max-width:240px;height:auto;border:1px solid #888;cursor:zoom-in}
+#brg .brg-item.brg-reviewed img{opacity:.45}
+#brg .brg-item[hidden]{display:none}
+#brg-modal{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:9999;cursor:zoom-out}
+#brg-modal[hidden]{display:none}
+#brg-modal img{max-width:94vw;max-height:94vh;border:1px solid #888}
+"""
+
+GALLERY_JS = """
+(function(){
+var g=document.getElementById('brg');if(!g)return;
+var KEY='brg-reviewed:'+(g.getAttribute('data-run-id')||'');
+var store={};
+try{store=JSON.parse(window.localStorage.getItem(KEY)||'{}')||{};}catch(e){store={};}
+function save(){try{window.localStorage.setItem(KEY,JSON.stringify(store));}catch(e){}}
+var items=Array.prototype.slice.call(g.querySelectorAll('.brg-item'));
+var sel=document.getElementById('brg-status'),txt=document.getElementById('brg-text');
+var modal=document.getElementById('brg-modal');
+function apply(){
+ var c=sel.value,q=txt.value.toLowerCase();
+ items.forEach(function(it){
+  var ok=(!c||it.getAttribute('data-status-class')===c)&&
+   (!q||it.getAttribute('data-name').toLowerCase().indexOf(q)>=0);
+  it.hidden=!ok;
+ });
+}
+items.forEach(function(it){
+ var key=it.getAttribute('data-key'),cb=it.querySelector('.brg-check');
+ if(store[key]){cb.checked=true;it.classList.add('brg-reviewed');}
+ cb.addEventListener('change',function(){
+  if(cb.checked){store[key]=1;it.classList.add('brg-reviewed');}
+  else{delete store[key];it.classList.remove('brg-reviewed');}
+  save();
+ });
+ it.querySelector('img').addEventListener('click',function(){
+  while(modal.firstChild)modal.removeChild(modal.firstChild);
+  var big=document.createElement('img');
+  big.src=it.querySelector('img').src;big.alt=it.getAttribute('data-name');
+  modal.appendChild(big);modal.hidden=false;
+ });
+});
+modal.addEventListener('click',function(){modal.hidden=true;});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')modal.hidden=true;});
+sel.addEventListener('change',apply);txt.addEventListener('input',apply);
+})();
+"""
