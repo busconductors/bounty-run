@@ -254,7 +254,7 @@ func TestLaunchPresetOptions(t *testing.T) {
 	}{
 		{"quick", nil, []string{"vuln", "content", "api", "param"}, engine.Options{}},
 		{"standard", nil, []string{"param"}, engine.Options{Nmap: true}},
-		{"deep", nil, nil, engine.Options{Amass: true, Nmap: true, NmapFull: true, TLS: true, Nikto: true, Metis: true, Headi: true, Noauth: true}},
+		{"deep", nil, nil, engine.Options{Amass: true, Nmap: true, NmapFull: true, TLS: true, Nikto: true, Metis: true, Headi: true, Noauth: true, Shots: true}},
 		{"custom", []string{"subs", "live", "nikto", "headi"}, []string{"panel", "cf", "origin", "origin_deep", "waf", "dork",
 			"vuln", "content", "api", "param", "secret", "headers", "cors", "tech"}, engine.Options{Nikto: true, Headi: true}},
 	}
@@ -271,7 +271,7 @@ func TestLaunchPresetOptions(t *testing.T) {
 		if !slices.Equal(o.Skip, c.skip) {
 			t.Errorf("%s: skip = %v, want %v", c.preset, o.Skip, c.skip)
 		}
-		got := engine.Options{Amass: o.Amass, Nmap: o.Nmap, NmapFull: o.NmapFull, TLS: o.TLS, Nikto: o.Nikto, Metis: o.Metis, Headi: o.Headi, Noauth: o.Noauth}
+		got := engine.Options{Amass: o.Amass, Nmap: o.Nmap, NmapFull: o.NmapFull, TLS: o.TLS, Nikto: o.Nikto, Metis: o.Metis, Headi: o.Headi, Noauth: o.Noauth, Shots: o.Shots}
 		if !reflect.DeepEqual(got, c.flags) {
 			t.Errorf("%s: flags = %+v, want %+v", c.preset, got, c.flags)
 		}
@@ -527,5 +527,18 @@ func TestApplyTogglesNaabu(t *testing.T) {
 	applyToggles(&o, []string{"nmap"})
 	if o.Naabu || slices.Contains(o.Skip, "naabu") {
 		t.Errorf("naabu off: %+v", o)
+	}
+}
+
+func TestApplyTogglesShots(t *testing.T) {
+	var o engine.Options
+	applyToggles(&o, []string{"shots"})
+	if !o.Shots || slices.Contains(o.Skip, "shots") {
+		t.Errorf("shots on: %+v", o)
+	}
+	o = engine.Options{}
+	applyToggles(&o, nil)
+	if o.Shots || slices.Contains(o.Skip, "shots") {
+		t.Errorf("shots off: %+v", o)
 	}
 }

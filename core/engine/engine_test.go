@@ -132,6 +132,24 @@ func TestArgvNaabuNeedsNmap(t *testing.T) {
 	}
 }
 
+func TestArgvShots(t *testing.T) {
+	if a := Argv(Options{Target: "a.com"}, "/d"); slices.Contains(a, "--shots") {
+		t.Errorf("--shots emitted by default: %v", a)
+	}
+	if a := Argv(Options{Target: "a.com", Shots: true}, "/d"); !slices.Contains(a, "--shots") {
+		t.Errorf("--shots missing: %v", a)
+	}
+}
+
+func TestDeepPresetContainsShots(t *testing.T) {
+	for _, p := range Presets() {
+		has := slices.Contains(p.Stages, "shots")
+		if has != (p.ID == "deep") {
+			t.Errorf("preset %s contains shots = %v", p.ID, has)
+		}
+	}
+}
+
 func killOnCleanup(t *testing.T, pid int) {
 	t.Cleanup(func() { _ = syscall.Kill(-pid, syscall.SIGKILL); _ = syscall.Kill(pid, syscall.SIGKILL) })
 }
