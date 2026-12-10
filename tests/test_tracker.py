@@ -8,6 +8,7 @@ temp file so the real ``~/bounty-run/tracker.db`` is never touched:
     python3 tests/test_tracker.py -v
 """
 
+import json
 import sqlite3
 import sys
 import tempfile
@@ -341,6 +342,60 @@ class TestIngestUpsert(TrackerTestCase):
     def test_has_finding_still_public(self):
         tracker.add_finding("a.com", "XSS", "high", "u", template="t")
         self.assertTrue(tracker.has_finding("a.com", "t", "u"))
+
+
+class TestListJsonAndUpdateByFp(TrackerTestCase):
+    def _run(self, *argv):
+        import contextlib
+        import io
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = tracker.main(list(argv))
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_list_json_shape(self):
+        tracker.add_finding("a.com", "XSS", "high", "u", fingerprint="fp1")
+        tracker.add_finding("a.com", "Old", "low", "u2")
+        rc, out, _ = self._run("list", "--json")
+        self.assertEqual(rc, 0)
+        data = json.loads(out)
+        self.assertEqual(len(data), 2)
+        for key in ("id", "fingerprint", "status", "first_seen", "last_seen"):
+            self.assertIn(key, data[0])
+        self.assertEqual(data[0]["fingerprint"], "fp1")
+        self.assertIsNone(data[1]["fingerprint"])
+
+    def test_list_json_empty_is_empty_array(self):
+        rc, out, _ = self._run("list", "--json")
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out), [])
+
+    def test_update_by_fingerprint(self):
+        tracker.add_finding("a.com", "XSS", "high", "u", fingerprint="fp1")
+        tracker.add_finding("b.com", "XSS", "high", "u", fingerprint="fp1")
+        rc, _, _ = self._run("update", "--fp", "fp1", "--target", "a.com",
+                             "--status", "submitted")
+        self.assertEqual(rc, 0)
+        by_dom = {r["domain"]: r["status"] for r in tracker.list_findings()}
+        self.assertEqual(by_dom, {"a.com": "submitted", "b.com": "new"})
+
+    def test_update_by_fp_unknown_fails(self):
+        rc, _, err = self._run("update", "--fp", "nope", "--target", "a.com",
+                               "--status", "paid")
+        self.assertEqual(rc, 1)
+        self.assertIn("error", err)
+
+    def test_update_requires_id_or_fp_and_target(self):
+        for argv in (("update", "--status", "paid"),
+                     ("update", "--fp", "x", "--status", "paid")):
+            with self.assertRaises(SystemExit):
+                self._run(*argv)
+
+    def test_update_by_id_still_works(self):
+        fid = tracker.add_finding("a.com", "XSS", "high", "u")
+        rc, _, _ = self._run("update", str(fid), "--status", "triaged")
+        self.assertEqual(rc, 0)
+        self.assertEqual(tracker.list_findings()[0]["status"], "triaged")
 
 
 if __name__ == "__main__":

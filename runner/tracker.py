@@ -11,6 +11,7 @@ real database).
 """
 
 import argparse
+import json
 import sqlite3
 import sys
 from datetime import datetime
@@ -232,6 +233,20 @@ def list_findings(target=None, status=None) -> list[dict]:
 _UPDATEABLE = {"title", "severity", "url", "template", "status", "bounty", "notes"}
 
 
+def find_finding_id(fingerprint, target) -> int | None:
+    """Id of the finding with ``fingerprint`` under target domain ``target``."""
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT f.id FROM findings f JOIN targets t ON t.id = f.target_id "
+            "WHERE t.domain = ? AND f.fingerprint = ?",
+            (target, fingerprint),
+        ).fetchone()
+        return row["id"] if row else None
+    finally:
+        conn.close()
+
+
 def update_finding(fid, **fields) -> bool:
     """Update a finding by id with the given column -> value fields.
 
@@ -329,9 +344,12 @@ def build_parser() -> argparse.ArgumentParser:
     ls = sub.add_parser("list", help="list findings")
     ls.add_argument("--target", help="filter by target domain")
     ls.add_argument("--status", choices=CANONICAL_STATUSES, help="filter by status")
+    ls.add_argument("--json", action="store_true", help="emit findings as a JSON array")
 
     up = sub.add_parser("update", help="update a finding")
-    up.add_argument("id", type=int, help="finding id")
+    up.add_argument("id", type=int, nargs="?", help="finding id")
+    up.add_argument("--fp", help="finding fingerprint (use with --target instead of id)")
+    up.add_argument("--target", help="target domain (required with --fp)")
     up.add_argument("--status", choices=CANONICAL_STATUSES)
     up.add_argument("--bounty", type=float)
     up.add_argument("--notes")
@@ -341,7 +359,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     cmd = args.command
 
     if cmd == "add-target":
@@ -356,12 +375,26 @@ def main(argv=None) -> int:
         print(f"finding #{fid} added for {args.target}")
     elif cmd == "list":
         rows = list_findings(target=args.target, status=args.status)
+        if args.json:
+            print(json.dumps(rows, indent=2))
+            return 0
         if not rows:
             print("no findings")
         for r in rows:
             print(f"#{r['id']} [{r['status']}] {r['title']} — "
                   f"{r['domain']} (${r['bounty']:g})")
     elif cmd == "update":
+        if args.id is None and not (args.fp and args.target):
+            parser.error("update needs a finding id, or --fp together with --target")
+        if args.id is not None and args.fp:
+            parser.error("give either a finding id or --fp/--target, not both")
+        fid = args.id
+        if fid is None:
+            fid = find_finding_id(args.fp, args.target)
+            if fid is None:
+                print(f"error: no finding with fingerprint {args.fp} "
+                      f"for target {args.target}", file=sys.stderr)
+                return 1
         fields = {}
         if args.status is not None:
             fields["status"] = args.status
@@ -369,10 +402,10 @@ def main(argv=None) -> int:
             fields["bounty"] = args.bounty
         if args.notes is not None:
             fields["notes"] = args.notes
-        if update_finding(args.id, **fields):
-            print(f"updated #{args.id}")
+        if update_finding(fid, **fields):
+            print(f"updated #{fid}")
         else:
-            print(f"error: no finding with id #{args.id}", file=sys.stderr)
+            print(f"error: no finding with id #{fid}", file=sys.stderr)
             return 1
     elif cmd == "stats":
         s = stats()
