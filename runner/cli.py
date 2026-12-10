@@ -32,6 +32,7 @@ from . import (
     param_scan,
     paths,
     proxy,
+    regen,
     report,
     scope,
     secret_scan,
@@ -793,13 +794,27 @@ def _finish(args, target: str, outdir: Path, skip: set[str], st: RunState) -> in
     out_of_scope = [{"target": it["value"],
                      "reason": it.get("stage") or it.get("kind") or "out of scope"}
                     for it in scope.log().items()]
+    evidence_index = store.index() if store is not None else None
+    run_time = time.strftime('%Y-%m-%d %H:%M:%S')
     n_findings = render_reports(
         outdir, target, subs=subs, rows=rows, cf=cf, origins=origins,
         findings=findings, content=content, provenance=st.provenance, skip=skip,
         duration_s=duration_s, client=args.client, engagement=args.engagement,
         prepared_by=args.prepared_by, team=args.team, out_of_scope=out_of_scope,
-        evidence_index=store.index() if store is not None else None,
-        run_time=time.strftime('%Y-%m-%d %H:%M:%S'))
+        evidence_index=evidence_index, run_time=run_time)
+    regen.write_state(outdir, {
+        "target": target, "subs": subs, "rows": rows, "cf": cf, "origins": origins,
+        "findings": findings, "content": content, "provenance": st.provenance,
+        "skip": sorted(skip), "duration_s": duration_s,
+        "flags_redacted": _redact_flags({k: v for k, v in vars(args).items()
+                                         if k != "events"}),
+        "client": args.client, "engagement": args.engagement,
+        "prepared_by": args.prepared_by, "team": args.team,
+        # beyond the contract keys: inputs the renderers read that are not
+        # reloadable from disk
+        "out_of_scope": out_of_scope, "run_time": run_time,
+        "evidence_index": evidence_index,
+    })
 
     print_findings_table(findings)
 
