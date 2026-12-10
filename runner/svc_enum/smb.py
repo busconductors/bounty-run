@@ -1,6 +1,6 @@
 """SMB sub-check: null-session share listing with ``smbclient -N -L //<ip> -g``.
 
-Listing only. No credentials are ever passed (``-N`` = no password; the
+Listing only (``ls`` per share, never any other -c command). No credentials are ever passed (``-N`` = no password; the
 environment is scrubbed of USER/PASSWD so nothing leaks into the session), and
 nothing is written to the target. smbclient takes one address per run, so ports
 139 and 445 on one host would repeat the same listing; a thread-safe per-host
@@ -86,6 +86,19 @@ def clean_share(name) -> str | None:
     return n
 
 
+def _readable(h: str, port: int, share: str, t: int) -> bool:
+    """True if an anonymous ``ls`` on the share succeeds. The ONLY -c command is ``ls``."""
+    try:
+        r = subprocess.run(["smbclient", "-N", "-t", str(t), "-p", str(port),
+                            f"//{h}/{share}", "-c", "ls"],
+                           capture_output=True, text=True, timeout=t + 5, check=False,
+                           env=_env())
+    except (subprocess.TimeoutExpired, OSError) as e:
+        utils.warn(f"smb: share probe failed: {type(e).__name__}")
+        return False
+    return r.returncode == 0 and "NT_STATUS_" not in (r.stdout or "")
+
+
 def check(host, port, timeout):
     h = _clean_host(host)
     if not h or not _claim(h):
@@ -121,4 +134,11 @@ def check(host, port, timeout):
             "name": f"SMB share listed anonymously: {h}:{port}/{n}",
             "host": h, "url": f"{base}/{n}",
             "evidence": (f"comment: {comments[n]}" if comments.get(n) else "share listed")[:500]})
+    for n in names[:MAX_SHARES]:
+        if _readable(h, port, n, t):
+            findings.append({
+                "severity": "medium", "template": "svc:smb:readable",
+                "name": f"SMB share readable anonymously: {h}:{port}/{n}",
+                "host": h, "url": f"{base}/{n}",
+                "evidence": "anonymous directory listing (ls) succeeded"})
     return findings

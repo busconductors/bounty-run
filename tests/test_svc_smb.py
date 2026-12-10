@@ -38,6 +38,8 @@ def run(monkeypatch):
             calls.append((list(cmd), kw))
             if exc:
                 raise exc
+            if callable(result):
+                return result(list(cmd))
             return result
         monkeypatch.setattr(smb.subprocess, "run", fake)
         return calls
@@ -68,7 +70,7 @@ class TestParse:
 class TestCheck:
     def test_null_session_and_shares(self, run):
         calls = run(cp(LISTING))
-        out = smb.check("10.0.0.5", 445, 10)
+        out = [f for f in smb.check("10.0.0.5", 445, 10) if "readable" not in f["template"]]
         assert [f["template"] for f in out] == [
             "svc:smb:null-session", "svc:smb:share:public", "svc:smb:share:backups"]
         assert out[0]["severity"] == "high"
@@ -110,7 +112,7 @@ class TestCheck:
         calls = run(cp(LISTING))
         assert smb.check("10.0.0.5", 445, 10)
         assert smb.check("10.0.0.5", 139, 10) == []
-        assert len(calls) == 1
+        assert len([c for c, _ in calls if "-L" in c]) == 1
 
     def test_bad_host(self, run):
         calls = run(cp(LISTING))
@@ -123,3 +125,70 @@ class TestCheck:
 
     def test_registered(self):
         assert "smb" in svc_enum.available()
+
+
+def ls_result(readable):
+    def fn(cmd):
+        if "-L" in cmd:
+            return cp(LISTING)
+        share = cmd[cmd.index("-c") - 1].rsplit("/", 1)[1]
+        if share in readable:
+            return cp("  .   D  0  Mon Jan  1 00:00:00 2024\n  ..  D  0  Mon Jan  1 00:00:00 2024\n")
+        return cp("", "tree connect failed: NT_STATUS_ACCESS_DENIED", 1)
+    return fn
+
+
+class TestProbe:
+    def test_readable_finding(self, run):
+        calls = run(ls_result({"public"}))
+        out = smb.check("10.0.0.5", 445, 10)
+        assert [f["template"] for f in out] == [
+            "svc:smb:null-session", "svc:smb:share:public", "svc:smb:share:backups",
+            "svc:smb:readable"]
+        rd = out[-1]
+        assert rd["severity"] == "medium" and rd["url"] == "smb://10.0.0.5:445/public"
+        probes = [c for c, _ in calls if "-c" in c]
+        assert len(probes) == 2
+        for cmd in probes:
+            assert cmd[cmd.index("-c") + 1] == "ls" and "-N" in cmd
+            assert any(a == "//10.0.0.5/public" or a == "//10.0.0.5/backups" for a in cmd)
+
+    def test_denied_ls_no_readable(self, run):
+        run(ls_result(set()))
+        assert not [f for f in smb.check("10.0.0.5", 445, 10) if f["template"] == "svc:smb:readable"]
+
+    def test_ls_timeout_no_readable(self, run, monkeypatch):
+        def fake(cmd, **kw):
+            if "-c" in cmd:
+                raise subprocess.TimeoutExpired(cmd, 5)
+            return cp(LISTING)
+        monkeypatch.setattr(smb.subprocess, "run", fake)
+        out = smb.check("10.0.0.5", 445, 5)
+        assert len(out) == 3
+
+    def test_unsafe_share_never_probed(self, run):
+        calls = run(lambda cmd: cp("Disk|-evil|x\nDisk|a/b|x\nDisk|ok|x\n"))
+        smb.check("10.0.0.5", 445, 10)
+        probed = [a for c, _ in calls if "-c" in c for a in c if a.startswith("//")]
+        assert probed == ["//10.0.0.5/ok"]
+
+    def test_probe_cap(self, run):
+        listing = "".join(f"Disk|s{i}|\n" for i in range(40))
+        calls = run(lambda cmd: cp(listing))
+        smb.check("10.0.0.5", 445, 10)
+        assert len([c for c, _ in calls if "-c" in c]) == smb.MAX_SHARES
+
+    def test_no_write_verbs_ever(self, run):
+        import re
+        calls = run(ls_result({"public", "backups"}))
+        out = smb.check("10.0.0.5", 445, 10)
+        assert any(f["template"] == "svc:smb:readable" for f in out)
+        pat = re.compile(r"mkdir|put|rmdir|del|rm\b|rename|get|mput|mget|write", re.I)
+        for cmd, kw in calls:
+            assert kw.get("shell") is not True
+            assert "-U" not in cmd and "-A" not in cmd and not any("%" in a for a in cmd)
+            if "-c" in cmd:
+                assert cmd[cmd.index("-c") + 1] == "ls"
+            for a in cmd:
+                if a != "smbclient":
+                    assert not pat.search(a), a
