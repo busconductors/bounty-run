@@ -14,7 +14,6 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
-import shlex
 import socket
 from dataclasses import dataclass
 from urllib.parse import quote, unquote
@@ -177,11 +176,6 @@ class ProxyConfig:
         if tool in ("amass", "requests"):
             return []  # env / in-process only
         return None
-
-    def cli(self, tool: str) -> str:
-        """``args_for`` as a shell-quoted string with a leading space ("" if none)."""
-        a = self.args_for(tool)
-        return (" " + " ".join(shlex.quote(x) for x in a)) if a else ""
 
     def unsupported_reason(self, tool: str) -> str | None:
         if self.supports(tool):

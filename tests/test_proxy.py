@@ -196,12 +196,9 @@ def test_shcheck_socks_supported():
     assert SOCKS.args_for("shcheck") == ["--proxy", "socks5://h:1080"]
 
 
-def test_cli_is_shell_quoted():
+def test_args_keep_metacharacter_password_in_one_argument():
     c = proxy.parse("http://u:a%27%3Bid@h:8080")  # password "a';id"
-    s = c.cli("curl")
-    import shlex
-    assert shlex.split(s) == ["--proxy", c.url]
-    assert "';id" not in s.replace("'\"'\"'", "")  # no raw unbalanced quote breakout
+    assert c.args_for("curl") == ["--proxy", c.url]
 
 
 # --------------------------------------------------------------------------- #
@@ -625,7 +622,8 @@ def test_live_curl_via_utils_run_goes_through_socks(web, ev):
     try:
         c = proxy.parse(f"socks5h://alice:pa%3Ass@127.0.0.1:{srv.server_address[1]}")
         url = f"http://localhost:{web.server_address[1]}/"
-        out = utils.run(f"curl -sS --max-time 10{c.cli('curl')} {url}", timeout=30, proxy=c)
+        out = utils.run(["curl", "-sS", "--max-time", "10", *c.args_for("curl"), url],
+                        timeout=30, proxy=c)
     finally:
         srv.shutdown()
     assert out == "hello-through-proxy"
