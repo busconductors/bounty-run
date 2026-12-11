@@ -96,9 +96,11 @@ def tech_scan(target: str, outdir: Path, hosts: list[str] | None = None,
 
     log_path = Path(outdir) / "whatweb.json"
     urls = [f"https://{h}" for h in live] + extra
+    cmd = ["whatweb", "-a", "3", f"--log-json={log_path}", *urls]
+    if proxy is not None:
+        cmd += proxy.args_for("whatweb") or []
     utils.run(
-        f"whatweb -a 3 --log-json={log_path} {' '.join(urls)}"
-        f"{proxy.cli('whatweb') if proxy is not None else ''}",
+        cmd,
         timeout=timeout,
         **proxymod.run_kw(proxy),
     )

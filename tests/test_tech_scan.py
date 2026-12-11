@@ -1,10 +1,12 @@
 """Tests for runner/tech_scan.py (Phase 11)."""
 import json
+import shlex
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
+from runner import proxy as proxymod  # noqa: E402
 from runner import tech_scan
 
 # whatweb --log-json shape: array of per-target result objects.
@@ -58,7 +60,7 @@ class TestScan(unittest.TestCase):
             cmds = []
 
             def fake_run(cmd, timeout=300):
-                cmds.append(cmd)
+                cmds.append(shlex.join(cmd))
                 (outdir / "whatweb.json").write_text(json.dumps(WHATWEB_LOG))
                 return ""
 
@@ -125,6 +127,27 @@ class TestGuards(unittest.TestCase):
             self.assertEqual(
                 tech_scan.tech_scan("example.com", Path("/tmp"),
                                     hosts=["internal"]), [])
+
+
+class TestArgv(unittest.TestCase):
+    def test_whatweb_argv_keeps_spaced_log_path_and_urls_whole(self):
+        extra = "http://93.184.216.34:8080/?a=1&b=2"
+        px = proxymod.parse("http://u:pw@h:8080")
+        for proxy, tail in ((None, []), (px, ["--proxy", "h:8080", "--proxy-user", "u:pw"])):
+            with TemporaryDirectory() as d, \
+                 mock.patch.object(tech_scan.utils, "have", return_value=True), \
+                 mock.patch.object(tech_scan, "_resolve", return_value="93.184.216.34"), \
+                 mock.patch.object(tech_scan, "_host_allowed", return_value=True), \
+                 mock.patch.object(tech_scan.utils, "log"), \
+                 mock.patch.object(tech_scan.utils, "warn"), \
+                 mock.patch.object(tech_scan.utils, "run", return_value="") as run:
+                outdir = Path(d) / "with space"
+                outdir.mkdir()
+                tech_scan.tech_scan("example.com", outdir, hosts=["example.com"],
+                                    extra_urls=[extra], proxy=proxy)
+            self.assertEqual(run.call_args.args[0], [
+                "whatweb", "-a", "3", f"--log-json={outdir / 'whatweb.json'}",
+                "https://example.com", extra, *tail])
 
 
 if __name__ == "__main__":
