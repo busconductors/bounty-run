@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import time
 from pathlib import Path
 from unittest import mock
@@ -647,9 +648,9 @@ def test_tls_cert_reads_origin_ca_without_trust_and_flags_client_cert():
             "X509v3 Subject Alternative Name: \n    DNS:*.example.com, DNS:example.com\n")
 
     def fake_run(cmd, **kw):
-        if cmd.startswith("openssl s_client"):
-            assert "-servername example.com" in cmd
-            Path(re.search(r"> (\S+) 2>&1", cmd).group(1)).write_text(
+        if cmd[:2] == ["openssl", "s_client"]:
+            assert cmd[-2:] == ["-servername", "example.com"]
+            Path(kw["redirect"]).write_text(
                 "CONNECTED\n-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
                 "verify error:num=20:unable to get local issuer certificate\n")
             return ""
@@ -661,8 +662,8 @@ def test_tls_cert_reads_origin_ca_without_trust_and_flags_client_cert():
     assert not c["client_cert_required"]
 
     def aop_run(cmd, **kw):
-        assert "-noservername" in cmd
-        Path(re.search(r"> (\S+) 2>&1", cmd).group(1)).write_text(
+        assert cmd[-1] == "-noservername"
+        Path(kw["redirect"]).write_text(
             "CONNECTED\nSSL alert number 116\ntlsv13 alert certificate required\n")
         return ""
 
@@ -697,3 +698,46 @@ def test_resolve_all_returns_every_a_record():
         assert stages._resolve_all("www.example.com") == ["203.0.113.1", "203.0.113.2"]
     with mock.patch.object(stages.socket, "gethostbyname_ex", side_effect=OSError):
         assert stages._resolve_all("nope.example.com") == []
+
+
+# --------------------------------------------------------------------------
+# argv lists (no shell: cmd.exe does not honour POSIX quoting or redirects)
+# --------------------------------------------------------------------------
+@pytest.mark.ipintel_real
+def test_fetch_argv(tmp_path):
+    dest = tmp_path / "with space" / "f.txt"
+    with mock.patch.object(utils, "run") as run:
+        ipintel._fetch("https://x.test/a?b=1&c=2", dest, headers=("Accept: text/plain",))
+    assert run.call_args.args[0] == [
+        "curl", "-sS", "-f", "-L", "--connect-timeout", "10", "--max-time", "120",
+        "-H", "Accept: text/plain", "-o", str(dest), "https://x.test/a?b=1&c=2"]
+
+
+@pytest.mark.ipintel_real
+def test_dig_txt_argv():
+    with mock.patch.object(utils, "have", return_value=True), \
+         mock.patch.object(utils, "run", return_value='"a" "b"\n') as run:
+        assert ipintel._dig_txt("x.test") == ["ab"]
+    assert run.call_args.args[0] == ["dig", "+short", "+time=3", "+tries=1", "TXT", "x.test"]
+
+
+@pytest.mark.ipintel_real
+@pytest.mark.parametrize("servername,sni", [
+    ("a.test", ["-servername", "a.test"]), (None, ["-noservername"])])
+def test_tls_cert_argv_and_redirect(servername, sni):
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append((cmd, kw))
+        if cmd[1] == "s_client":
+            Path(kw["redirect"]).write_text("-----BEGIN CERTIFICATE-----\n")
+        return ""
+
+    with mock.patch.object(utils, "run", side_effect=fake_run):
+        ipintel.tls_cert("203.0.113.9", servername)
+    (first, first_kw), (second, _) = calls
+    raw = str(first_kw["redirect"])
+    assert first == ["openssl", "s_client", "-connect", "203.0.113.9:443", *sni]
+    assert first_kw["stdin"] == subprocess.DEVNULL
+    assert second == ["openssl", "x509", "-in", raw, "-noout", "-subject",
+                      "-issuer", "-ext", "subjectAltName"]

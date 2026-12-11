@@ -39,6 +39,7 @@ import os
 import re
 import shlex
 import socket
+import subprocess
 import tempfile
 import threading
 import time
@@ -384,10 +385,10 @@ class RangeTable:
 
 def _fetch(url: str, dest: Path, proxy=None, headers=()) -> bool:
     """Download ``url`` to ``dest`` with curl; True when a non-empty file landed."""
-    px = proxy.cli("curl") if proxy is not None else ""
-    hdr = "".join(f" -H {shlex.quote(h)}" for h in headers)
-    utils.run(f"curl -sS -f -L --connect-timeout 10 --max-time 120{px}{hdr} "
-              f"-o {shlex.quote(str(dest))} {shlex.quote(url)}",
+    px = (proxy.args_for("curl") or []) if proxy is not None else []
+    hdr = [arg for h in headers for arg in ("-H", h)]
+    utils.run(["curl", "-sS", "-f", "-L", "--connect-timeout", "10", "--max-time", "120",
+               *px, *hdr, "-o", str(dest), url],
               timeout=150, **proxymod.run_kw(proxy))
     return dest.exists() and dest.stat().st_size > 0
 
@@ -396,7 +397,7 @@ def _dig_txt(name: str) -> list:
     """TXT strings for ``name`` (quotes stripped, multi-string records joined)."""
     if not utils.have("dig"):
         return []
-    out = utils.run(f"dig +short +time=3 +tries=1 TXT {shlex.quote(name)}", timeout=15)
+    out = utils.run(["dig", "+short", "+time=3", "+tries=1", "TXT", name], timeout=15)
     recs = []
     for line in out.splitlines():
         parts = re.findall(r'"((?:[^"\\]|\\.)*)"', line)
@@ -902,17 +903,17 @@ def tls_cert(ip: str, servername: str | None = None) -> dict:
     verifies trust: an untrusted Origin CA cert is evidence, not a failure."""
     with tempfile.TemporaryDirectory() as td:
         raw = Path(td) / "s_client.txt"
-        sni = f"-servername {shlex.quote(servername)}" if servername else "-noservername"
-        utils.run(f"openssl s_client -connect {_hostport(ip)} {sni} </dev/null "
-                  f"> {shlex.quote(str(raw))} 2>&1", timeout=20)
+        sni = ["-servername", servername] if servername else ["-noservername"]
+        utils.run(["openssl", "s_client", "-connect", _hostport(ip), *sni],
+                  stdin=subprocess.DEVNULL, redirect=raw, timeout=20)
         text = raw.read_text(errors="replace") if raw.exists() else ""
         aop = _client_cert_required(text)
         if "BEGIN CERTIFICATE" not in text:
             return {"error": "client_cert_required" if aop else "no certificate",
                     "client_cert_required": aop, "subject": "", "issuer": "",
                     "cn": "", "org": "", "sans": []}
-        out = utils.run(f"openssl x509 -in {shlex.quote(str(raw))} -noout -subject "
-                        "-issuer -ext subjectAltName", timeout=10)
+        out = utils.run(["openssl", "x509", "-in", str(raw), "-noout", "-subject",
+                         "-issuer", "-ext", "subjectAltName"], timeout=10)
     cert = parse_x509_text(out)
     cert.update(error="", client_cert_required=aop)
     return cert
