@@ -5,8 +5,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from runner import proxy as proxymod  # noqa: E402
 from runner import api_endpoints
+from runner import proxy as proxymod  # noqa: E402
 
 
 def _jsonl(urls):

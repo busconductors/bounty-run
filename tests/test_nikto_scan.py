@@ -6,8 +6,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from runner import proxy as proxymod
 from runner import nikto_scan, report
+from runner import proxy as proxymod
 
 FIXTURE = Path(__file__).parent / "fixtures" / "phase12" / "nikto.json"
 FIXTURE_RAW = FIXTURE.read_text()

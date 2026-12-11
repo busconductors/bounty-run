@@ -18,7 +18,6 @@ If Metis or the shim is absent, or the sweep errors, this warns and skips
     findings = metis_check("example.com", outdir, ["example.com", "www.example.com"])
 """
 import json
-import os
 import shutil
 import signal
 import subprocess
