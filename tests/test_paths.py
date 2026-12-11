@@ -164,3 +164,11 @@ def test_wafw00f_socks_probe_uses_child_env_when_frozen(monkeypatch, tmp_path):
     monkeypatch.setattr(subprocess, "run", fake_run)
     assert cli._wafw00f_has_socks() is True
     assert seen["env"]["LD_LIBRARY_PATH"] == "/orig"
+
+
+def test_default_wordlist_per_platform(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths.sys, "platform", "linux")
+    assert paths.default_wordlist() == "/usr/share/wordlists/dirb/common.txt"
+    monkeypatch.setattr(paths.sys, "platform", "win32")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert paths.default_wordlist() == str(tmp_path / "bounty-run" / "wordlists" / "common.txt")

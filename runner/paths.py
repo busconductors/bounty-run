@@ -23,6 +23,15 @@ def data_root() -> Path:
     return _REPO / "outputs"
 
 
+def default_wordlist() -> str:
+    """Default ffuf wordlist: dirb's common.txt (Kali). Windows has no system copy,
+    so it is looked for under ``%LOCALAPPDATA%\\bounty-run\\wordlists``."""
+    if sys.platform == "win32":  # WINDOWS-ONLY branch
+        local = os.environ.get("LOCALAPPDATA") or os.path.expanduser(os.path.join("~", "AppData", "Local"))
+        return os.path.join(local, "bounty-run", "wordlists", "common.txt")
+    return "/usr/share/wordlists/dirb/common.txt"
+
+
 def resource(rel: str) -> Path:
     """Path to a bundled read-only resource (``assets/...``, ``runner/vendor/...``)."""
     base = Path(getattr(sys, "_MEIPASS", _REPO)) if is_frozen() else _REPO

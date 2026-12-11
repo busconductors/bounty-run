@@ -405,3 +405,11 @@ class CloudflareRangesArgvTests(unittest.TestCase):
                 stages._cloudflare_ranges(proxy)
             self.assertEqual([c.args[0] for c in run.call_args_list],
                              [[*base, *extra, u] for u in urls])
+
+
+def test_ram_clamp_is_skipped_without_proc(monkeypatch):
+    def no_proc(*a, **k):
+        raise FileNotFoundError("/proc/meminfo")
+    monkeypatch.setattr(stages.Path, "read_text", no_proc)
+    assert stages._available_ram_mb() == 0
+    assert stages._clamp_concurrency(500) == 500

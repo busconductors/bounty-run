@@ -125,8 +125,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "(RFC1918, loopback, link-local, CGNAT)")
     p.add_argument("--allow-public", action="store_true",
                    help="authorize a public CIDR block seed (more than one host)")
-    p.add_argument("--wordlist", default="/usr/share/wordlists/dirb/common.txt",
-                   help="ffuf content-discovery wordlist (default: dirb/common.txt)")
+    p.add_argument("--wordlist", default=paths.default_wordlist(),
+                   help="ffuf content-discovery wordlist (default: dirb/common.txt; on Windows "
+                        "bounty-run\\wordlists\\common.txt under LOCALAPPDATA)")
     p.add_argument("--skip",
                    help="comma-separated stages to skip: subs,live,cf,origin,origin_deep,vuln,content,"
                         "param,secret,headers,cors,tech,api,metis,headi,nmap,panel,waf,dork,tls,nikto,noauth,ports,shots,svcenum")
