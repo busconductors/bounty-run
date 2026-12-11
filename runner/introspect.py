@@ -13,7 +13,6 @@ import os
 import re
 import select
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -21,7 +20,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__, headi_scan, paths, stage_registry
+from . import __version__, headi_scan, paths, proctree, stage_registry
 from .http_headers import SHCHECK
 
 SCHEMA = 2
@@ -180,13 +179,6 @@ def probe_known_dirs(name: str, dirs: list[str]) -> str | None:
     return None
 
 
-def _kill_group(proc: subprocess.Popen) -> None:
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
-
-
 def _probe_output(argv: list[str]) -> str | None:
     """Run ``argv`` sandboxed; return its (capped) output or None on timeout/failure."""
     sandbox = tempfile.mkdtemp(prefix="br-probe-")
@@ -195,7 +187,7 @@ def _probe_output(argv: list[str]) -> str | None:
     try:
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, cwd=sandbox, env=paths.child_env(),
-                                start_new_session=True)
+                                **proctree.group_kwargs())
         deadline = time.monotonic() + PROBE_TIMEOUT_S
         chunks: list[bytes] = []
         size = 0
@@ -220,7 +212,7 @@ def _probe_output(argv: list[str]) -> str | None:
         return None
     finally:
         if proc is not None:
-            _kill_group(proc)  # also reaps any child the tool left behind
+            proctree.kill_tree(proc, proctree.SIGKILL)  # also reaps any child the tool left behind
             proc.stdout.close()
             try:
                 proc.wait(timeout=2)

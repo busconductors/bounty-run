@@ -26,24 +26,12 @@ import threading
 import time
 from pathlib import Path
 
-from runner import events, paths, utils
+from runner import events, paths, proctree, utils
 
 SHIM_NAME = "metis-autocheck"
 
 _POLL_S = 0.25        # control-file poll interval while the sweep runs
 _TERM_GRACE_S = 5.0   # SIGTERM -> SIGKILL grace on cancel/skip
-
-
-def _killpg(proc: subprocess.Popen, sig: int) -> None:
-    """Signal the sweep's whole process group (shim + its grandchildren)."""
-    try:
-        os.killpg(proc.pid, sig)
-    except (ProcessLookupError, OSError):
-        if proc.poll() is None:
-            try:
-                proc.send_signal(sig)
-            except OSError:
-                pass
 
 
 def _run_managed(cmd: list[str], timeout: int) -> subprocess.CompletedProcess:
@@ -64,7 +52,7 @@ def _run_managed(cmd: list[str], timeout: int) -> subprocess.CompletedProcess:
         env=paths.child_env(),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        start_new_session=True,
+        **proctree.group_kwargs(),
         text=True,
         encoding="utf-8",
         errors="replace",
@@ -91,7 +79,7 @@ def _run_managed(cmd: list[str], timeout: int) -> subprocess.CompletedProcess:
             events.check_control()
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                _killpg(proc, signal.SIGKILL)
+                proctree.kill_tree(proc, proctree.SIGKILL)
                 proc.wait()
                 for t in readers:
                     t.join(_TERM_GRACE_S)
@@ -107,12 +95,12 @@ def _run_managed(cmd: list[str], timeout: int) -> subprocess.CompletedProcess:
                 if alive:
                     alive[0].join(slice_s)
     except (events.RunCancelled, events.StageSkipped):
-        _killpg(proc, signal.SIGTERM)
+        proctree.kill_tree(proc, signal.SIGTERM)
         try:
             proc.wait(timeout=_TERM_GRACE_S)
         except subprocess.TimeoutExpired:
             pass
-        _killpg(proc, signal.SIGKILL)
+        proctree.kill_tree(proc, proctree.SIGKILL)
         proc.wait()
         for t in readers:
             t.join(_TERM_GRACE_S)
