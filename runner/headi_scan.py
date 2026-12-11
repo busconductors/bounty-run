@@ -77,7 +77,7 @@ def headi_scan(target: str, outdir: Path, rows: list[dict] | None = None,
     raw_lines: list[str] = []
     for host in hosts:
         url = f"https://{host}/"
-        out = utils.run(f"{binary} -u {url} -t {REQUEST_TIMEOUT_MS}", timeout=timeout)
+        out = utils.run([binary, "-u", url, "-t", str(REQUEST_TIMEOUT_MS)], timeout=timeout)
         raw_lines.append(f"# {url}")
         raw_lines.append(out)
         for line in out.splitlines():

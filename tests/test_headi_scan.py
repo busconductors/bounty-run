@@ -1,6 +1,7 @@
 """Tests for runner/headi_scan.py (Phase 7b, Feature 3)."""
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import mock
 
 from runner import headi_scan
@@ -62,6 +63,21 @@ class TestHeadIScan(unittest.TestCase):
              mock.patch.object(headi_scan.utils, "warn"):
             findings = headi_scan.headi_scan("example.com", Path("/tmp"), rows)
         self.assertEqual(findings, [])
+
+
+class TestHeadiArgv(unittest.TestCase):
+    def test_binary_path_with_spaces_stays_one_argument(self):
+        rows = [{"host": "example.com", "status": 200}]
+        with TemporaryDirectory() as d, \
+             mock.patch.object(headi_scan, "_resolve_binary", return_value="/opt/My Tools/headi"), \
+             mock.patch.object(headi_scan, "_host_allowed", return_value=True), \
+             mock.patch.object(headi_scan, "_resolve", return_value="93.184.216.34"), \
+             mock.patch.object(headi_scan.utils, "log"), \
+             mock.patch.object(headi_scan.utils, "run", return_value="") as run:
+            headi_scan.headi_scan("example.com", Path(d), rows)
+        self.assertEqual(run.call_args.args[0], [
+            "/opt/My Tools/headi", "-u", "https://example.com/",
+            "-t", str(headi_scan.REQUEST_TIMEOUT_MS)])
 
 
 if __name__ == "__main__":
