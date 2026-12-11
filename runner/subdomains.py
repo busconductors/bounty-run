@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import shlex
 import time
 import urllib.request
 from dataclasses import dataclass, field
@@ -262,15 +261,14 @@ def resolve(names, outdir: Path, target: str, resolvers, rate: int = 500) -> Res
     outdir = Path(outdir)
     all_file = outdir / "subdomains_all.txt"
     all_file.write_text("\n".join(names) + "\n")
-    r = f"-r {shlex.quote(str(resolvers))} " if resolvers else ""
-    qin = shlex.quote(str(all_file))
+    r = ["-r", str(resolvers)] if resolvers else []
+    qin = str(all_file)
 
     # Pass 1: A/AAAA/CNAME resolution.
     resolved_jsonl = outdir / "subs_resolved.jsonl"
-    cmd = (
-        f"dnsx -l {qin} -a -aaaa -cname -j -or {r}-t 100 -rl {int(rate)} "
-        f"-retry 2 -silent -o {shlex.quote(str(resolved_jsonl))}"
-    )
+    cmd = ["dnsx", "-l", qin, "-a", "-aaaa", "-cname", "-j", "-or", *r,
+           "-t", "100", "-rl", str(int(rate)), "-retry", "2", "-silent",
+           "-o", str(resolved_jsonl)]
     txt = utils.run(cmd, timeout=600)
     for line in (txt or "").splitlines():
         line = line.strip()
@@ -291,10 +289,8 @@ def resolve(names, outdir: Path, target: str, resolvers, rate: int = 500) -> Res
 
     # Pass 2: dangling CNAMEs (CNAME present, final rcode NXDOMAIN/SERVFAIL).
     dangling_jsonl = outdir / "subs_dangling.jsonl"
-    cmd2 = (
-        f"dnsx -l {qin} -cname -rc nxdomain,servfail -j -or {r}"
-        f"-silent -o {shlex.quote(str(dangling_jsonl))}"
-    )
+    cmd2 = ["dnsx", "-l", qin, "-cname", "-rc", "nxdomain,servfail", "-j", "-or", *r,
+            "-silent", "-o", str(dangling_jsonl)]
     txt2 = utils.run(cmd2, timeout=600)
     for line in (txt2 or "").splitlines():
         line = line.strip()

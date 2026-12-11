@@ -130,6 +130,7 @@ class TestIntensityGate:
 class TestResolve:
     def _fake_run(self, resolved_recs, dangling_recs):
         def run(cmd, **kw):
+            cmd = shlex.join(cmd)
             if "-rc nxdomain" in cmd:
                 return "\n".join(json.dumps(r) for r in dangling_recs)
             if cmd.startswith("dnsx -l"):
@@ -198,6 +199,7 @@ class TestResolveScope:
             {"host": "bad.example.com", "a": ["10.0.0.2"]},
         ]
         def run(cmd, **kw):
+            cmd = shlex.join(cmd)
             if cmd.startswith("dnsx -l") and "-rc" not in cmd:
                 return "\n".join(json.dumps(r) for r in resolved)
             return ""
@@ -241,3 +243,17 @@ class TestArgv:
     def test_findomain_argv(self, tmp_path):
         assert _recorded(subdomains.passive_findomain, "evil.com;id", tmp_path) == [
             ["findomain", "-t", "evil.com;id", "-q"]]
+
+    @pytest.mark.parametrize("resolvers", [None, "res dir/resolvers.txt"])
+    def test_dnsx_argv_keeps_spaced_paths_whole(self, tmp_path, resolvers):
+        outdir = tmp_path / "with space"
+        outdir.mkdir()
+        r = ["-r", resolvers] if resolvers else []
+        qin = str(outdir / "subdomains_all.txt")
+        assert _recorded(subdomains.resolve, ["a.example.com"], outdir,
+                         "example.com", resolvers, 250) == [
+            ["dnsx", "-l", qin, "-a", "-aaaa", "-cname", "-j", "-or", *r,
+             "-t", "100", "-rl", "250", "-retry", "2", "-silent",
+             "-o", str(outdir / "subs_resolved.jsonl")],
+            ["dnsx", "-l", qin, "-cname", "-rc", "nxdomain,servfail", "-j", "-or", *r,
+             "-silent", "-o", str(outdir / "subs_dangling.jsonl")]]
