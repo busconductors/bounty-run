@@ -125,7 +125,7 @@ def passive_findomain(target: str, outdir: Path, proxy=None) -> set[str]:
         return set()
     if not proxymod.gate(proxy, "findomain", mark=False):
         return set()
-    cmd = f"findomain -t {shlex.quote(target)} -q"
+    cmd = ["findomain", "-t", target, "-q"]
     txt = utils.run(cmd, outfile=str(Path(outdir) / "findomain.txt"), timeout=180)
     return _collect(txt, target)
 

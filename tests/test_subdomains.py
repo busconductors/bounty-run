@@ -237,3 +237,7 @@ class TestArgv:
         assert _recorded(subdomains.passive_amass, "example.com", outdir) == [[
             ["amass", "enum", "-d", "example.com", "-timeout", "5", "-dir", d],
             ["amass", "subs", "-names", "-d", "example.com", "-dir", d]]]
+
+    def test_findomain_argv(self, tmp_path):
+        assert _recorded(subdomains.passive_findomain, "evil.com;id", tmp_path) == [
+            ["findomain", "-t", "evil.com;id", "-q"]]
