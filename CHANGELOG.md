@@ -1,3 +1,9 @@
+## [1.9.1] - 2026-12-11
+
+### Fixed
+
+- Windows: name the Go install remedy when Go is missing, detect Go-installed .exe binaries, and give a Windows PATH hint for off-PATH installs.
+
 ## [1.9.0] - 2026-12-11
 
 ### Added

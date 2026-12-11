@@ -11,7 +11,7 @@ import (
 	"bountyrun/tui/internal/ui"
 )
 
-const version = "1.9.0"
+const version = "1.9.1"
 
 func main() {
 	outputs := flag.String("outputs", "", "outputs root (default $BOUNTY_OUTPUTS or ~/tools/bounty-run/outputs)")
