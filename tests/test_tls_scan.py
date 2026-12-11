@@ -5,7 +5,6 @@ edited to trip every check (TLS 1.0 + 3DES accepted, Heartbleed, weak ROBOT
 oracle, hostname mismatch, untrusted chain, leaf expiring 2026-11-20).
 """
 import json
-import re
 import shutil
 import unittest
 from datetime import datetime, timezone
@@ -13,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
+from runner import proxy as proxymod
 from runner import tls_scan
 
 FIXTURE = Path(__file__).parent / "fixtures" / "phase12" / "sslyze.json"
@@ -23,9 +23,8 @@ def _doc() -> dict:
     return json.loads(FIXTURE.read_text())
 
 
-def _json_out(cmd: str) -> Path:
-    m = re.search(r"--json_out=(\S+)", cmd)
-    return Path(m.group(1).strip("'\""))
+def _json_out(cmd: list) -> Path:
+    return Path(next(a for a in cmd if a.startswith("--json_out=")).split("=", 1)[1])
 
 
 class TestFindingsFromSslyze(unittest.TestCase):
@@ -165,7 +164,7 @@ class TestTlsScan(unittest.TestCase):
         for (cmd, timeout), h in zip(sorted(self.calls), sorted(hosts)):
             self.assertEqual(timeout, 180)
             self.assertIn(f"{h}:443", cmd)
-            self.assertIn("--json_out=", cmd)
+            self.assertTrue(_json_out(cmd).name.endswith(".json"))
         self.assertEqual({f["host"] for f in out}, set(hosts))
         self.assertTrue((self.outdir / "sslyze" / "a.example.com.json").exists())
         lines = (self.outdir / "tls_scan.txt").read_text().splitlines()
@@ -196,7 +195,7 @@ class TestTlsScan(unittest.TestCase):
             tls_scan.tls_scan("example.com", self.outdir, hosts, max_hosts=5)
         self.assertEqual(len(self.calls), 5)
         # target is prepended before the cap, so it is always scanned
-        self.assertTrue(any(c.endswith(" example.com:443") for c, _ in self.calls))
+        self.assertTrue(any(c[-1] == "example.com:443" for c, _ in self.calls))
 
     def test_missing_tool(self):
         with mock.patch.object(tls_scan.utils, "have", return_value=False), \
@@ -245,7 +244,23 @@ class TestTlsScan(unittest.TestCase):
                               ["x.example.com;id", "../etc", "EXAMPLE.com."])
         cmds = [c for c, _ in self.calls]
         self.assertEqual(len(cmds), 1, cmds)  # only the (normalised) target
-        self.assertTrue(cmds[0].endswith(" example.com:443"))
+        self.assertEqual(cmds[0][-1], "example.com:443")
+
+
+class TestArgv(unittest.TestCase):
+    def test_sslyze_argv_keeps_spaced_json_path_whole(self):
+        px = proxymod.parse("http://u:pw@h:8080")
+        for proxy, tail in ((None, []), (px, ["--https_tunnel=http://u:pw@h:8080"])):
+            with TemporaryDirectory() as d, \
+                 mock.patch.object(tls_scan.utils, "run", return_value="") as run, \
+                 mock.patch.object(tls_scan.utils, "warn"):
+                jsondir = Path(d) / "with space"
+                jsondir.mkdir()
+                tls_scan._scan_host("example.com", jsondir, 180, NOW, proxy=proxy)
+            self.assertEqual(run.call_args.args[0], [
+                "sslyze", "--quiet", f"--json_out={jsondir / 'example.com.json'}",
+                "--certinfo", "--sslv2", "--sslv3", "--tlsv1", "--tlsv1_1", "--tlsv1_2",
+                "--heartbleed", "--robot", "example.com:443", *tail])
 
 
 if __name__ == "__main__":

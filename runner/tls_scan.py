@@ -35,7 +35,6 @@ older sslyze still emits that key, it is honoured.
 """
 import json
 import re
-import shlex
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -247,11 +246,11 @@ def _scan_host(host: str, jsondir: Path, timeout: int, now: datetime,
     try:
         if out.exists():
             out.unlink()  # never parse a stale result from a previous run
-        cmd = (f"sslyze --quiet --json_out={shlex.quote(str(out))} --certinfo "
-               f"--sslv2 --sslv3 --tlsv1 --tlsv1_1 --tlsv1_2 --heartbleed --robot "
-               f"{shlex.quote(f'{host}:{PORT}')}")
+        cmd = ["sslyze", "--quiet", f"--json_out={out}", "--certinfo",
+               "--sslv2", "--sslv3", "--tlsv1", "--tlsv1_1", "--tlsv1_2",
+               "--heartbleed", "--robot", f"{host}:{PORT}"]
         if proxy is not None:
-            cmd += proxy.cli("sslyze")
+            cmd += proxy.args_for("sslyze") or []
         utils.run(cmd, timeout=int(timeout), **proxymod.run_kw(proxy))
         if not out.exists():
             utils.warn(f"sslyze: no JSON output for {host} (timeout or connect error)")
