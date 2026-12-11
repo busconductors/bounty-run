@@ -1,3 +1,9 @@
+## [1.8.1] - 2026-12-11
+
+### Added
+
+- Windows compile support: engine spawn/kill split by OS, process-tree control, Windows process start-time and liveness.
+
 # Changelog
 
 All notable changes to Bounty Runner are documented in this file. The format
