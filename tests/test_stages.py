@@ -17,6 +17,7 @@ from unittest import mock
 # Make the project root importable regardless of cwd / how the test is invoked.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from runner import proxy as proxymod  # noqa: E402
 from runner import (
     stages,  # noqa: E402
     utils,  # noqa: E402
@@ -392,3 +393,15 @@ class MxArgvTests(unittest.TestCase):
              mock.patch.object(utils, "run", return_value="10 mx.a.com.\n") as run:
             self.assertEqual(stages._mx_hosts("a.com"), ["mx.a.com"])
         self.assertEqual(run.call_args.args[0], ["dig", "+short", "MX", "a.com"])
+
+
+class CloudflareRangesArgvTests(unittest.TestCase):
+    def test_curl_argv_with_and_without_proxy(self):
+        base = ["curl", "-sS", "--connect-timeout", "10", "--max-time", "30"]
+        urls = ["https://www.cloudflare.com/ips-v4", "https://www.cloudflare.com/ips-v6"]
+        px = proxymod.parse("http://u:pw@h:8080")
+        for proxy, extra in ((None, []), (px, ["--proxy", px.url])):
+            with mock.patch.object(utils, "run", return_value="") as run:
+                stages._cloudflare_ranges(proxy)
+            self.assertEqual([c.args[0] for c in run.call_args_list],
+                             [[*base, *extra, u] for u in urls])

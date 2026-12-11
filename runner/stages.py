@@ -1,7 +1,6 @@
 """Recon stages. Each stage reads prior output and writes its own artifacts."""
 import ipaddress
 import json
-import shlex
 import socket
 import threading
 import time
@@ -314,10 +313,10 @@ def _mx_hosts(domain: str) -> list[str]:
 def _cloudflare_ranges(proxy=None) -> list:
     """Fetch Cloudflare's published IP ranges (AS13335)."""
     ranges = []
-    px = proxy.cli("curl") if proxy is not None else ""
+    px = (proxy.args_for("curl") or []) if proxy is not None else []
     for url in ("https://www.cloudflare.com/ips-v4", "https://www.cloudflare.com/ips-v6"):
-        out = utils.run(f"curl -sS --connect-timeout 10 --max-time 30{px} {url}", timeout=40,
-                        **proxymod.run_kw(proxy))
+        out = utils.run(["curl", "-sS", "--connect-timeout", "10", "--max-time", "30",
+                         *px, url], timeout=40, **proxymod.run_kw(proxy))
         for line in out.splitlines():
             line = line.strip()
             if line:
