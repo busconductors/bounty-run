@@ -5,6 +5,7 @@ touch no network. They are additive to the legacy exact-match tests in
 ``test_scope_enforcement.py``.
 """
 import json
+import shlex
 from unittest import mock
 
 import pytest
@@ -81,6 +82,11 @@ class TestCache:
         assert subdomains.cache_load(tmp_path, "example.com") == set()
 
 
+def _text(cmd) -> str:
+    """A command passed to utils.run, as text (shell string or argv list)."""
+    return cmd if isinstance(cmd, str) else shlex.join(cmd)
+
+
 # --------------------------------------------------------------------------- #
 # intensity gate — active off means no dnsx/resolver work
 # --------------------------------------------------------------------------- #
@@ -98,14 +104,14 @@ class TestIntensityGate:
              mock.patch.object(stages.utils, "log"), \
              mock.patch.object(stages.utils, "warn"):
             stages.subdomain_enum("example.com", tmp_path, active=False)
-        assert not any(c.startswith("dnsx ") for c in calls)
+        assert not any(_text(c).startswith("dnsx ") for c in calls)
 
     def test_active_calls_dnsx(self, tmp_path):
         calls = []
 
         def fake_run(cmd, **kw):
             calls.append(cmd)
-            if "dnsx" in cmd:
+            if "dnsx" in _text(cmd):
                 return ""
             return "a.example.com\n"
 
@@ -115,7 +121,7 @@ class TestIntensityGate:
              mock.patch.object(stages.utils, "warn"), \
              mock.patch.object(subdomains, "resolvers_file", return_value=None):
             stages.subdomain_enum("example.com", tmp_path, active=True)
-        assert any(c.startswith("dnsx -l") for c in calls)
+        assert any(_text(c).startswith("dnsx -l") for c in calls)
 
 
 # --------------------------------------------------------------------------- #
@@ -166,10 +172,10 @@ class TestResolve:
 
 
 # --------------------------------------------------------------------------- #
-# shell-quoting of the target
+# shell metacharacters in the target
 # --------------------------------------------------------------------------- #
 class TestQuoting:
-    def test_target_with_semicolon_is_quoted(self, tmp_path):
+    def test_target_with_semicolon_stays_one_argument(self, tmp_path):
         calls = []
         with mock.patch.object(subdomains.utils, "have", return_value=True), \
              mock.patch.object(subdomains.utils, "run", side_effect=lambda cmd, **kw: calls.append(cmd) or ""), \
@@ -177,8 +183,8 @@ class TestQuoting:
              mock.patch.object(subdomains.utils, "warn"):
             subdomains.passive_subfinder("evil.com;id", tmp_path)
         assert calls, "subfinder should have been invoked"
-        assert "'evil.com;id'" in calls[0]
-        assert "-d evil.com;id" not in calls[0]
+        # one argv element, never shell-interpreted
+        assert calls[0][calls[0].index("-d") + 1] == "evil.com;id"
 
 
 # --------------------------------------------------------------------------- #
@@ -204,3 +210,30 @@ class TestResolveScope:
         internal_file = (tmp_path / "subs_internal.txt").read_text()
         assert "ok.example.com" in internal_file
         assert "bad.example.com" not in internal_file
+
+
+# --------------------------------------------------------------------------- #
+# argv lists (no shell: cmd.exe does not honour POSIX quoting)
+# --------------------------------------------------------------------------- #
+def _recorded(fn, *args):
+    calls = []
+    with mock.patch.object(subdomains.utils, "have", return_value=True), \
+         mock.patch.object(subdomains.utils, "run",
+                           side_effect=lambda cmd, **kw: calls.append(cmd) or ""):
+        fn(*args)
+    return calls
+
+
+class TestArgv:
+    def test_subfinder_argv(self, tmp_path):
+        outdir = tmp_path / "with space"
+        assert _recorded(subdomains.passive_subfinder, "evil.com;id", outdir) == [[
+            "subfinder", "-d", "evil.com;id", "-all", "-silent", "-duc",
+            "-timeout", "60", "-max-time", "5", "-o", str(outdir / "subfinder.txt")]]
+
+    def test_amass_argv_chain(self, tmp_path):
+        outdir = tmp_path / "with space"
+        d = str(outdir / "amass")
+        assert _recorded(subdomains.passive_amass, "example.com", outdir) == [[
+            ["amass", "enum", "-d", "example.com", "-timeout", "5", "-dir", d],
+            ["amass", "subs", "-names", "-d", "example.com", "-dir", d]]]

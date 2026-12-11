@@ -4,6 +4,7 @@ import http.server
 import json
 import os
 import select
+import shlex
 import shutil
 import socket
 import socketserver
@@ -383,7 +384,7 @@ def test_subs_sub_tools_without_proxy_support_skip_without_marking_stage(tmp_pat
         subdomains.passive_subfinder("example.com", tmp_path, proxy=HTTP)
     ms.assert_not_called()
     assert len(run.call_args_list) == 1
-    assert "-proxy http://u:pw@h:8080" in run.call_args[0][0]
+    assert "-proxy http://u:pw@h:8080" in shlex.join(run.call_args[0][0])
 
 
 # --------------------------------------------------------------------------- #

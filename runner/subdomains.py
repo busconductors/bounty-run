@@ -83,12 +83,10 @@ def passive_subfinder(target: str, outdir: Path, proxy=None) -> set[str]:
         utils.warn("subfinder not found — skipping")
         return set()
     sub_out = Path(outdir) / "subfinder.txt"
-    cmd = (
-        f"subfinder -d {shlex.quote(target)} -all -silent -duc "
-        f"-timeout 60 -max-time 5 -o {shlex.quote(str(sub_out))}"
-    )
+    cmd = ["subfinder", "-d", target, "-all", "-silent", "-duc",
+           "-timeout", "60", "-max-time", "5", "-o", str(sub_out)]
     if proxy is not None:
-        cmd += proxy.cli("subfinder")
+        cmd += proxy.args_for("subfinder") or []
     txt = utils.run(cmd, timeout=360, **proxymod.run_kw(proxy))
     found = _collect(txt, target)
     if not found and sub_out.exists():
@@ -111,12 +109,10 @@ def passive_amass(target: str, outdir: Path, proxy=None) -> set[str]:
     if not proxymod.gate(proxy, "amass", mark=False):
         return set()
     amass_dir = Path(outdir) / "amass"
-    qt = shlex.quote(target)
-    qd = shlex.quote(str(amass_dir))
-    cmd = (
-        f"amass enum -d {qt} -timeout 5 -dir {qd} && "
-        f"amass subs -names -d {qt} -dir {qd}"
-    )
+    cmd = [  # chained like ``&&``
+        ["amass", "enum", "-d", target, "-timeout", "5", "-dir", str(amass_dir)],
+        ["amass", "subs", "-names", "-d", target, "-dir", str(amass_dir)],
+    ]
     txt = utils.run(cmd, outfile=str(Path(outdir) / "amass.txt"), timeout=300,
                     **proxymod.run_kw(proxy))
     return _collect(txt, target)
