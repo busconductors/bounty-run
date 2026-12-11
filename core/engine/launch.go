@@ -54,6 +54,6 @@ func WaitLaunch(info runstore.RunInfo, timeout time.Duration) error {
 // procGone reports whether the process started at pidStart has ended. A zombie
 // (exited, not yet reaped) still appears to the OS, so a zombie counts as gone,
 // as does a missing process or a different start time (PID reuse). The source is
-// per-OS (launch_proc_{linux,darwin,other}.go) because there is no /proc on
+// per-OS (launch_proc_{linux,darwin,windows,other}.go) because there is no /proc on
 // macOS; it reads the process fresh, never from the runstore snapshot cache, so
 // a just-forked engine is never misread as exited.
