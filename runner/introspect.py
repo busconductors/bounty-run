@@ -170,9 +170,10 @@ def known_install_dirs() -> list[str]:
 
 
 def probe_known_dirs(name: str, dirs: list[str]) -> str | None:
-    """First executable regular file ``name`` found in ``dirs``."""
+    """First executable regular file ``name`` (``name.exe`` on Windows) found in ``dirs``."""
+    filename = f"{name}.exe" if sys.platform == "win32" else name  # WINDOWS-ONLY suffix
     for d in dirs:
-        cand = os.path.join(d, name)
+        cand = os.path.join(d, filename)
         if os.path.isfile(cand) and os.access(cand, os.X_OK):
             return cand
     return None

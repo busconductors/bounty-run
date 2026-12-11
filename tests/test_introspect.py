@@ -357,3 +357,19 @@ def test_probe_output_times_out_on_a_pipe_held_by_a_grandchild(monkeypatch):
     started = time.monotonic()
     assert introspect._probe_output(["sh", "-c", "sleep 30 & wait"]) is None
     assert time.monotonic() - started < 5
+
+
+def test_probe_known_dirs_finds_exe_on_windows(tmp_path, monkeypatch):
+    exe = tmp_path / "subfinder.exe"
+    exe.write_text("x")
+    exe.chmod(0o755)
+    monkeypatch.setattr(introspect.sys, "platform", "win32")
+    assert introspect.probe_known_dirs("subfinder", [str(tmp_path)]) == str(exe)
+
+
+def test_probe_known_dirs_ignores_exe_on_linux(tmp_path, monkeypatch):
+    exe = tmp_path / "subfinder.exe"
+    exe.write_text("x")
+    exe.chmod(0o755)
+    monkeypatch.setattr(introspect.sys, "platform", "linux")
+    assert introspect.probe_known_dirs("subfinder", [str(tmp_path)]) is None
