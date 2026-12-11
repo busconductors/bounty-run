@@ -2,6 +2,7 @@
 # temp dir on every start). Build with `make engine`, which passes --specpath.
 # SPECPATH is the directory holding this spec (packaging/), so the repo root is its parent.
 import os
+import sys
 
 ROOT = os.path.dirname(os.path.abspath(SPECPATH))
 
@@ -25,10 +26,13 @@ a = Analysis(
     noarchive=False,
 )
 pyz = PYZ(a.pure)
+# WINDOWS-ONLY: UTF-8 mode, so banners and file writes that name no encoding do
+# not fall back to the ANSI code page.
+options = [("X utf8", None, "OPTION")] if sys.platform == "win32" else []
 exe = EXE(
     pyz,
     a.scripts,
-    [],
+    options,
     exclude_binaries=True,
     name="bounty-run",
     console=True,
