@@ -90,7 +90,7 @@ class VerifyOriginTests(unittest.TestCase):
         with mock.patch.object(utils, "run") as run:
             run.return_value = "200|1.2.3.4"
             stages._verify_origin("example.com", "1.2.3.4")
-        cmd = run.call_args[0][0]
+        cmd = shlex.join(run.call_args[0][0])
         self.assertIn("-k", cmd)
         self.assertIn("--resolve example.com:443:1.2.3.4", cmd)
 

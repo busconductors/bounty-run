@@ -10,6 +10,7 @@ import ipaddress
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import time
@@ -626,15 +627,15 @@ def test_cli_ipintel_flags_reach_the_classifier(tmp_path):
 @pytest.mark.ipintel_real
 def test_http_probe_pins_ip_and_reads_headers_and_body():
     def fake_run(cmd, **kw):
-        hdr = re.search(r"-D (\S+)", cmd).group(1)
-        body = re.search(r"-o (\S+)", cmd).group(1)
+        hdr = cmd[cmd.index("-D") + 1]
+        body = cmd[cmd.index("-o") + 1]
         Path(hdr).write_text("HTTP/2 404\r\nServer: Vercel\r\nX-Vercel-Error: DEPLOYMENT_NOT_FOUND\r\n\r\n")
         Path(body).write_text("DEPLOYMENT_NOT_FOUND")
         return "404|76.76.21.21"
 
     with mock.patch.object(utils, "run", side_effect=fake_run) as run:
         r = ipintel.http_probe("x.invalid", "76.76.21.21")
-    cmd = run.call_args.args[0]
+    cmd = shlex.join(run.call_args.args[0])
     assert "-k" in cmd and "--resolve x.invalid:443:76.76.21.21" in cmd
     assert r["status"] == "404" and r["headers"]["x-vercel-error"] == "DEPLOYMENT_NOT_FOUND"
     assert ipintel.response_platform(r) == "vercel"
@@ -741,3 +742,22 @@ def test_tls_cert_argv_and_redirect(servername, sni):
     assert first_kw["stdin"] == subprocess.DEVNULL
     assert second == ["openssl", "x509", "-in", raw, "-noout", "-subject",
                       "-issuer", "-ext", "subjectAltName"]
+
+
+@pytest.mark.ipintel_real
+@pytest.mark.parametrize("ip,pin", [
+    (None, []),
+    ("76.76.21.21", ["--resolve", "x.test:443:76.76.21.21"]),
+    ("2001:db8::1", ["--resolve", "x.test:443:[2001:db8::1]"])])
+def test_http_probe_argv(tmp_path, monkeypatch, ip, pin):
+    spaced = tmp_path / "tmp dir"
+    spaced.mkdir()
+    monkeypatch.setattr(ipintel.tempfile, "tempdir", str(spaced))
+    with mock.patch.object(utils, "run", return_value="") as run:
+        ipintel.http_probe("x.test", ip, timeout=7)
+    cmd = run.call_args.args[0]
+    hdr, body = cmd[cmd.index("-D") + 1], cmd[cmd.index("-o") + 1]
+    assert hdr.startswith(str(spaced))
+    assert cmd == ["curl", "-sS", "-k", "--connect-timeout", "10", "--max-time", "7",
+                   "-D", hdr, "-o", body, "-w", "%{http_code}|%{remote_ip}", *pin,
+                   "https://x.test/"]

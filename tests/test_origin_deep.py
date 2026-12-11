@@ -9,6 +9,7 @@ Hermetic — no network, no external tools, no DNS. Run with stdlib unittest:
 import ipaddress
 import json
 import re
+import shlex
 import sys
 import tempfile
 import unittest
@@ -50,6 +51,8 @@ CF_RANGES = [ipaddress.ip_network("1.2.3.0/24")]
 
 def fake_run(cmd, outfile=None, timeout=180):
     """Dispatch on the command: crt.sh -> canned JSON, verify -> 200|ip."""
+    if not isinstance(cmd, str):
+        cmd = shlex.join(cmd)
     if "crt.sh" in cmd:
         return FAKE_CRT
     if "--resolve" in cmd:

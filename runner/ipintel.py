@@ -37,7 +37,6 @@ import ipaddress
 import json
 import os
 import re
-import shlex
 import socket
 import subprocess
 import tempfile
@@ -856,14 +855,14 @@ def http_probe(host: str, ip: str | None = None, timeout: int = 12) -> dict:
     Returns {status, remote_ip, headers, body, error}."""
     with tempfile.TemporaryDirectory() as td:
         hdr, body = Path(td) / "h", Path(td) / "b"
-        pin = ""
+        pin = []
         if ip:
             pin_ip = f"[{ip}]" if ":" in ip else ip
-            pin = f" --resolve {host}:443:{pin_ip}"
+            pin = ["--resolve", f"{host}:443:{pin_ip}"]
         out = utils.run(
-            f"curl -sS -k --connect-timeout 10 --max-time {timeout} "
-            f"-D {shlex.quote(str(hdr))} -o {shlex.quote(str(body))} "
-            f"-w '%{{http_code}}|%{{remote_ip}}'{pin} https://{host}/",
+            ["curl", "-sS", "-k", "--connect-timeout", "10", "--max-time", str(timeout),
+             "-D", str(hdr), "-o", str(body), "-w", "%{http_code}|%{remote_ip}",
+             *pin, f"https://{host}/"],
             timeout=timeout + 8)
         parts = out.strip().split("|")
         headers = parse_headers(hdr.read_text(errors="replace")) if hdr.exists() else {}
