@@ -35,6 +35,14 @@ def _go_missing_detail() -> str:
     return "go not found"
 
 
+def _path_hint(directory: str) -> str:
+    """How to put ``directory`` on PATH."""
+    if sys.platform == "win32":  # WINDOWS-ONLY branch; no setx, it can truncate PATH
+        return (f"add {directory} to your user PATH (Settings > Edit environment variables "
+                "for your account), then open a new terminal")
+    return f"add it to PATH (export PATH=\"$PATH:{directory}\")"
+
+
 def _result(name: str, outcome: str, method: str | None = None, detail: str = "") -> dict:
     return {"name": name, "outcome": outcome, "method": method, "detail": detail}
 
@@ -65,7 +73,7 @@ def _recheck(name: str, method: str) -> dict:
     if found:
         d = os.path.dirname(found)
         return _result(name, "installed_needs_path", method,
-                       f"installed to {d}; add it to PATH (export PATH=\"$PATH:{d}\")")
+                       f"installed to {d}; {_path_hint(d)}")
     return _result(name, "failed", method, "install finished but the tool is still not found")
 
 

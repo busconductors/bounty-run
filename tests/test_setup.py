@@ -146,3 +146,28 @@ def test_setup_go_missing_on_linux_message_is_unchanged(capsys, monkeypatch):
     monkeypatch.setattr(setup.sys, "platform", "linux")
     _run(["subfinder", "--json"], set())
     assert _results(capsys)["subfinder"]["detail"] == "go not found"
+
+
+def _ffuf_off_path_detail(capsys, tmp_path, monkeypatch, platform, filename):
+    gobin = tmp_path / "gobin"
+    gobin.mkdir()
+    (gobin / filename).write_text("x")
+    (gobin / filename).chmod(0o755)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("GOBIN", str(gobin))
+    monkeypatch.setattr(setup.sys, "platform", platform)
+    _run(["ffuf", "--json"], {"go"})
+    r = _results(capsys)["ffuf"]
+    assert r["outcome"] == "installed_needs_path"
+    return str(gobin), r["detail"]
+
+
+def test_setup_off_path_hint_on_windows_uses_user_path(capsys, tmp_path, monkeypatch):
+    d, detail = _ffuf_off_path_detail(capsys, tmp_path, monkeypatch, "win32", "ffuf.exe")
+    assert d in detail and "user PATH" in detail and "new terminal" in detail
+    assert "export" not in detail and "$PATH" not in detail
+
+
+def test_setup_off_path_hint_on_linux_is_unchanged(capsys, tmp_path, monkeypatch):
+    d, detail = _ffuf_off_path_detail(capsys, tmp_path, monkeypatch, "linux", "ffuf")
+    assert detail == f'installed to {d}; add it to PATH (export PATH="$PATH:{d}")'
