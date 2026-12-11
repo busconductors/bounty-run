@@ -334,7 +334,7 @@ def test_sqlmap_gets_proxy_cred(tmp_path):
          mock.patch.object(utils, "have", return_value=True), \
          mock.patch.object(utils, "run", side_effect=lambda c, **kw: seen.append(c) or ""):
         param_scan.param_scan("e.com", tmp_path, proxy=HTTP)
-    assert "--proxy http://h:8080 --proxy-cred u:pw" in seen[0]
+    assert "--proxy http://h:8080 --proxy-cred u:pw" in shlex.join(seen[0])
 
 
 def test_origin_verification_skipped_under_proxy(tmp_path):

@@ -17,6 +17,7 @@ from unittest import mock
 # Make the project root importable regardless of cwd / how the test is invoked.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from runner import proxy as proxymod  # noqa: E402
 from runner import utils  # noqa: E402
 from runner.param_scan import param_scan  # noqa: E402
 
@@ -188,6 +189,44 @@ class ParamScanTest(unittest.TestCase):
         findings = param_scan("example.com", self.outdir)
         self.assertEqual(findings, [])
         self.assertFalse((self.outdir / "param_urls.txt").exists())
+
+class ArgvTests(unittest.TestCase):
+    """argv lists: no shell, so cmd.exe quoting never applies."""
+
+    URL = "http://example.com/x?a=1&b=2"
+
+    def _calls(self, proxy=None):
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            return ""
+
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.object(utils, "run", fake_run), \
+             mock.patch.object(utils, "have", return_value=True):
+            # empty CDX answer -> the cached endpoint list is reused
+            Path(td, "param_urls.txt").write_text(self.URL + "\n")
+            param_scan("example.com", Path(td), proxy=proxy)
+        return calls
+
+    def _expected(self, curl_proxy=(), sqlmap_proxy=()):
+        return [
+            ["curl", *curl_proxy, "-sS", "-A", "Mozilla/5.0 (compatible; bounty-run/1.0)",
+             "--compressed", "--fail", "--connect-timeout", "10", "--retry", "3",
+             "--retry-delay", "2", "--retry-all-errors", "--max-time", "45",
+             "https://web.archive.org/cdx/search/cdx"
+             "?url=*.example.com/*&output=json&fl=original&collapse=urlkey&limit=500"],
+            ["sqlmap", "-u", self.URL, "--batch", "--level", "1", "--risk", "1",
+             "--smart", "--flush-session", *sqlmap_proxy]]
+
+    def test_cdx_and_sqlmap_argv(self):
+        self.assertEqual(self._calls(), self._expected())
+
+    def test_proxy_args_are_separate_elements(self):
+        px = proxymod.parse("http://u:pw@h:8080")
+        self.assertEqual(self._calls(px), self._expected(
+            px.args_for("curl"), px.args_for("sqlmap")))
 
 
 if __name__ == "__main__":

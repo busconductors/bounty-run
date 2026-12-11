@@ -13,7 +13,6 @@ Flow:
 """
 import json
 import re
-import shlex
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
@@ -23,14 +22,16 @@ from runner import proxy as proxymod
 # A real UA + retries/backoff + --fail so throttled error bodies (429/503 HTML)
 # don't get fed to json.loads. --compressed keeps the 500-row payload small.
 _CDX_UA = "Mozilla/5.0 (compatible; bounty-run/1.0)"
+CDX_ARGV = [
+    "curl", "-sS", "-A", _CDX_UA, "--compressed", "--fail", "--connect-timeout", "10",
+    "--retry", "3", "--retry-delay", "2", "--retry-all-errors", "--max-time", "45",
+]
 CDX_URL = (
-    'curl -sS -A "' + _CDX_UA + '" --compressed --fail '
-    '--connect-timeout 10 --retry 3 --retry-delay 2 --retry-all-errors --max-time 45 '
-    '"https://web.archive.org/cdx/search/cdx'
-    '?url=*.{target}/*&output=json&fl=original&collapse=urlkey&limit=500"'
+    "https://web.archive.org/cdx/search/cdx"
+    "?url=*.{target}/*&output=json&fl=original&collapse=urlkey&limit=500"
 )
 
-SQLMAP_FLAGS = "--batch --level 1 --risk 1 --smart --flush-session"
+SQLMAP_FLAGS = ["--batch", "--level", "1", "--risk", "1", "--smart", "--flush-session"]
 
 # Case-insensitive markers that indicate sqlmap found something injectable.
 # NOTE: "injectable" is deliberately excluded — it also matches sqlmap's
@@ -148,9 +149,9 @@ def discover_endpoints(target: str, outdir: Path, max_urls: int = 50,
     normalized endpoint list (empty when nothing discovered, in which case the file
     is not written).
     """
-    cdx = CDX_URL.format(target=target)
+    cdx = [*CDX_ARGV, CDX_URL.format(target=target)]
     if proxy is not None:
-        cdx = cdx.replace("curl ", "curl" + proxy.cli("curl") + " ", 1)
+        cdx[1:1] = proxy.args_for("curl") or []
     raw = utils.run(cdx, timeout=60, **proxymod.run_kw(proxy))
 
     endpoints = []
@@ -206,9 +207,9 @@ def param_scan(target: str, outdir: Path, max_urls: int = 50, proxy=None) -> lis
     stage = events.current_stage() or "param"
     total = len(endpoints)
     for done, url in enumerate(endpoints, 1):
-        cmd = f"sqlmap -u {shlex.quote(url)} {SQLMAP_FLAGS}"
+        cmd = ["sqlmap", "-u", url, *SQLMAP_FLAGS]
         if proxy is not None:
-            cmd += proxy.cli("sqlmap")
+            cmd += proxy.args_for("sqlmap") or []
         out = utils.run(cmd, timeout=300, **proxymod.run_kw(proxy))
         report_parts.append(f"### {url}\n{out}\n")
         events.progress(stage, done, total)
