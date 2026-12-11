@@ -300,7 +300,7 @@ def _mx_hosts(domain: str) -> list[str]:
     """Return MX hostnames via dig."""
     if not utils.have("dig"):
         return []
-    out = utils.run(f"dig +short MX {domain}", timeout=20)
+    out = utils.run(["dig", "+short", "MX", domain], timeout=20)
     hosts = []
     for line in out.splitlines():
         parts = line.split()

@@ -384,3 +384,11 @@ class ArgvCommandTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], [
             "ffuf", "-u", "https://example.com/FUZZ", "-w", str(wordlist),
             "-mc", "200,204,301,401,403", "-ac", "-t", "9", "-s"])
+
+
+class MxArgvTests(unittest.TestCase):
+    def test_mx_dig_argv(self):
+        with mock.patch.object(utils, "have", return_value=True), \
+             mock.patch.object(utils, "run", return_value="10 mx.a.com.\n") as run:
+            self.assertEqual(stages._mx_hosts("a.com"), ["mx.a.com"])
+        self.assertEqual(run.call_args.args[0], ["dig", "+short", "MX", "a.com"])
