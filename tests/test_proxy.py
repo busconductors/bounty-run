@@ -361,7 +361,7 @@ def test_origin_deep_verification_skipped_under_proxy(tmp_path):
 
     def fake_run(cmd, **kw):
         seen.append(cmd)
-        return json.dumps([{"name_value": "a.example.com"}]) if "crt.sh" in cmd else ""
+        return json.dumps([{"name_value": "a.example.com"}]) if "crt.sh" in shlex.join(cmd) else ""
 
     with mock.patch.object(utils, "run", side_effect=fake_run), \
          mock.patch.object(stages, "_cloudflare_ranges",
@@ -370,7 +370,7 @@ def test_origin_deep_verification_skipped_under_proxy(tmp_path):
          mock.patch.object(stages, "_canonical_name", side_effect=lambda h: h), \
          mock.patch.object(utils, "log"), mock.patch.object(utils, "warn"):
         rows = origin_deep.origin_deep("example.com", tmp_path, {}, proxy=HTTP)
-    assert len(seen) == 1 and "--proxy http://u:pw@h:8080" in seen[0]
+    assert len(seen) == 1 and "--proxy http://u:pw@h:8080" in shlex.join(seen[0])
     assert rows[0]["status"] == stages.UNVERIFIED_PROXY
 
 

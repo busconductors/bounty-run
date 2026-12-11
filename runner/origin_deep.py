@@ -42,9 +42,9 @@ def origin_deep(target: str, outdir: Path, cf_result: dict, proxy=None) -> list[
     # 1. Query crt.sh for every certificate whose SANs mention <target>.
     crt_url = f"https://crt.sh/?q=%25.{target}&output=json"
     pk = proxymod.run_kw(proxy)
-    px = proxy.cli("curl") if proxy is not None else ""
-    body = utils.run(f"curl -sS --connect-timeout 10 --max-time 30{px} \"{crt_url}\"",
-                     timeout=40, **pk)
+    px = (proxy.args_for("curl") or []) if proxy is not None else []
+    body = utils.run(["curl", "-sS", "--connect-timeout", "10", "--max-time", "30",
+                      *px, crt_url], timeout=40, **pk)
 
     if not body.strip():
         utils.warn("  crt.sh returned no data — aborting deep origin discovery")

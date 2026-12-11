@@ -545,7 +545,7 @@ def test_origin_deep_uses_the_same_classifier(tmp_path):
     ipintel.configure(offline=True)
 
     def fake_run(cmd, **kw):
-        return json.dumps([{"name_value": "shop.example.com\napi.example.com"}]) if "crt.sh" in cmd else ""
+        return json.dumps([{"name_value": "shop.example.com\napi.example.com"}]) if "crt.sh" in shlex.join(cmd) else ""
 
     res = {"shop.example.com": ["23.227.38.65"], "api.example.com": ["3.80.0.10"]}
     with mock.patch.object(utils, "run", side_effect=fake_run), \

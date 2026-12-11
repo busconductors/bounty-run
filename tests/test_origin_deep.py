@@ -73,6 +73,13 @@ class OriginDeepTests(unittest.TestCase):
         self.canonical = p.start()
         self.addCleanup(p.stop)
 
+    def test_crtsh_curl_argv(self):
+        with mock.patch.object(utils, "run", return_value="") as run:
+            origin_deep.origin_deep(self.target, self.outdir, {})
+        self.assertEqual(run.call_args.args[0], [
+            "curl", "-sS", "--connect-timeout", "10", "--max-time", "30",
+            "https://crt.sh/?q=%25.example.com&output=json"])
+
     # --- helpers ---------------------------------------------------------
 
     def patch_happy_path(self):
