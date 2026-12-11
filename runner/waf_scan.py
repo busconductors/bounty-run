@@ -21,7 +21,6 @@ of {"url", "detected", "firewall", "manufacturer", "trigger_url"}.
 """
 import json
 import re
-import shlex
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -77,10 +76,12 @@ def waf_scan(target: str, outdir: Path, hosts: list[str], max_hosts: int = 20,
     if json_path.exists():
         json_path.unlink()  # never parse a stale result from an earlier run
 
+    cmd = ["wafw00f", "-a", "-i", str(targets_path), "-o", str(json_path),
+           "-f", "json", "-T", "10", "--no-colors"]
+    if proxy is not None:
+        cmd += proxy.args_for("wafw00f") or []
     utils.run(
-        f"wafw00f -a -i {shlex.quote(str(targets_path))} "
-        f"-o {shlex.quote(str(json_path))} -f json -T 10 --no-colors"
-        f"{proxy.cli('wafw00f') if proxy is not None else ''}",
+        cmd,
         timeout=timeout,
         **proxymod.run_kw(proxy),
     )

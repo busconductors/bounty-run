@@ -1,10 +1,12 @@
 """Tests for runner/waf_scan.py (Phase 12)."""
 import json
+import shlex
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
+from runner import proxy as proxymod
 from runner import waf_scan
 
 FIXTURE = Path(__file__).parent / "fixtures" / "phase12" / "wafw00f.json"
@@ -14,8 +16,7 @@ def _fake_run_writing(raw: str, calls: list):
     def fake_run(cmd, timeout=180, **kw):
         calls.append((cmd, timeout))
         # Write the fixture where the command's `-o <path>` points.
-        parts = cmd.split()
-        out = parts[parts.index("-o") + 1].strip("'\"")
+        out = cmd[cmd.index("-o") + 1]
         Path(out).write_text(raw)
         return ""
     return fake_run
@@ -127,12 +128,33 @@ class TestScan(unittest.TestCase):
         with TemporaryDirectory() as d:
             self._scan(Path(d), "[]", calls=calls)
         self.assertEqual(len(calls), 1)
-        cmd, timeout = calls[0]
+        argv, timeout = calls[0]
+        cmd = shlex.join(argv)
         self.assertIn("-T 10", cmd)
         self.assertIn("-f json", cmd)
-        self.assertIn("-a", cmd.split())
+        self.assertIn("-a", argv)
         self.assertIn("--no-colors", cmd)
         self.assertEqual(timeout, 300)
+
+
+class TestArgv(unittest.TestCase):
+    def test_wafw00f_argv_keeps_spaced_paths_whole(self):
+        px = proxymod.parse("http://u:pw@h:8080")
+        for proxy, tail in ((None, []), (px, ["--proxy", "http://u:pw@h:8080"])):
+            with TemporaryDirectory() as d, \
+                 mock.patch.object(waf_scan.utils, "have", return_value=True), \
+                 mock.patch.object(waf_scan, "_resolve", return_value="93.184.216.34"), \
+                 mock.patch.object(waf_scan, "_host_allowed", return_value=True), \
+                 mock.patch.object(waf_scan.utils, "log"), \
+                 mock.patch.object(waf_scan.utils, "warn"), \
+                 mock.patch.object(waf_scan.utils, "run", return_value="") as run:
+                outdir = Path(d) / "with space"
+                outdir.mkdir()
+                waf_scan.waf_scan("example.com", outdir, ["example.com"], proxy=proxy)
+            self.assertEqual(run.call_args.args[0], [
+                "wafw00f", "-a", "-i", str(outdir / "wafw00f_targets.txt"),
+                "-o", str(outdir / "wafw00f.json"), "-f", "json", "-T", "10",
+                "--no-colors", *tail])
 
 
 if __name__ == "__main__":
