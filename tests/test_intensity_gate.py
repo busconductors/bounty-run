@@ -59,7 +59,7 @@ class TestNucleiNiFlag:
         monkeypatch.setattr(stages, "_parse_nuclei_jsonl", lambda p: [])
         rows = [{"host": "example.com", "status": 200}]
         stages.vuln_scan("example.com", tmp_path, rows, oast=False)
-        assert any(" -ni " in c for c in cmds), cmds
+        assert any("-ni" in c for c in cmds), cmds
 
     def test_oast_default_no_ni(self, tmp_path, monkeypatch):
         from runner import stages
@@ -73,4 +73,4 @@ class TestNucleiNiFlag:
         monkeypatch.setattr(stages, "_parse_nuclei_jsonl", lambda p: [])
         rows = [{"host": "example.com", "status": 200}]
         stages.vuln_scan("example.com", tmp_path, rows, oast=True)
-        assert all(" -ni " not in c for c in cmds), cmds
+        assert cmds and all("-ni" not in c for c in cmds), cmds

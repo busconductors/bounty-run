@@ -297,7 +297,7 @@ def test_supported_tools_get_flags(tmp_path):
     seen = []
 
     def fake_run(cmd, **kw):
-        seen.append((cmd, kw.get("proxy")))
+        seen.append((cmd if isinstance(cmd, str) else shlex.join(cmd), kw.get("proxy")))
         return ""
 
     wl = tmp_path / "wl.txt"

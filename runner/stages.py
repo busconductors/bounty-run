@@ -660,7 +660,7 @@ def vuln_scan(target: str, outdir: Path, live_rows: list[dict], severity: str = 
     # Under a proxy: HTTP templates + nuclei's own OAST/update traffic go via
     # -proxy/-proxy-internal; non-HTTP templates (tcp/ssl/js/ws) connect direct
     # by owner decision (the VPN covers them).
-    px = proxy.cli("nuclei") if proxy is not None else ""
+    px = (proxy.args_for("nuclei") or []) if proxy is not None else []
     pk = proxymod.run_kw(proxy)
     _patience_banner()
     concurrency = _clamp_concurrency(concurrency)
@@ -676,13 +676,14 @@ def vuln_scan(target: str, outdir: Path, live_rows: list[dict], severity: str = 
         if u not in hosts and _host_allowed(_resolve(h)) and scope.for_target(target).host_allowed(h):
             hosts.append(u)
     # OAST (interactsh) is on by default; --no-oast degrades to -ni (no-interactsh).
-    ni = "" if oast else " -ni"
+    ni = [] if oast else ["-ni"]
     hosts_file = outdir / "nuclei_targets.txt"
     hosts_file.write_text("\n".join(hosts) + "\n")
     utils.log(f"  scanning {len(hosts)} host(s) [{severity}] — this can take a few minutes")
     utils.run(
-        f"nuclei -l {shlex.quote(str(hosts_file))} -severity {shlex.quote(severity)} "
-        f"-c {concurrency}{ni}{px} -jsonl -silent -o {shlex.quote(str(outdir / 'nuclei.jsonl'))}",
+        ["nuclei", "-l", str(hosts_file), "-severity", severity,
+         "-c", str(concurrency), *ni, *px, "-jsonl", "-silent",
+         "-o", str(outdir / "nuclei.jsonl")],
         timeout=timeout,
         on_line=_emit_nuclei_finding_from_line,
         # nuclei streams the same JSONL to stdout (consumed per-line above) AND to
@@ -707,9 +708,10 @@ def vuln_scan(target: str, outdir: Path, live_rows: list[dict], severity: str = 
         origin_jsonl = outdir / f"nuclei_origin_{ip}.jsonl"
         utils.log(f"  scanning origin {ip} as {target} (SNI+Host) — behind Cloudflare")
         utils.run(
-            f"nuclei -l {shlex.quote(str(origin_targets))} -severity {shlex.quote(severity)} "
-            f"-sni {shlex.quote(target)} -H {shlex.quote('Host: ' + target)} "
-            f"-c {concurrency}{ni}{px} -jsonl -silent -o {shlex.quote(str(origin_jsonl))}",
+            ["nuclei", "-l", str(origin_targets), "-severity", severity,
+             "-sni", target, "-H", "Host: " + target,
+             "-c", str(concurrency), *ni, *px, "-jsonl", "-silent",
+             "-o", str(origin_jsonl)],
             timeout=timeout,
             on_line=_emit_nuclei_finding_from_line,
             capture=False,  # see the main nuclei pass above
@@ -735,7 +737,7 @@ def _ffuf_host(host: str, wordlist: str, threads: int = 40,
         return None
     if not proxymod.gate(proxy, "ffuf"):
         return None
-    px = proxy.cli("ffuf") if proxy is not None else ""
+    px = (proxy.args_for("ffuf") or []) if proxy is not None else []
 
     def _on_line(line: str) -> None:
         line = line.strip()
@@ -743,10 +745,10 @@ def _ffuf_host(host: str, wordlist: str, threads: int = 40,
             events.finding("info", "ffuf:path", host, f"https://{host}/{line}", line)
 
     out = utils.run(
-        f"ffuf -u https://{host}/FUZZ -w {shlex.quote(wordlist)} "
-        # 302/307 excluded: wildcard-redirect sites answer every path with a
-        # temporary redirect, which -ac can't filter, flooding the count.
-        f"-mc 200,204,301,401,403 -ac -t {threads} -s{px}",
+        ["ffuf", "-u", f"https://{host}/FUZZ", "-w", str(wordlist),
+         # 302/307 excluded: wildcard-redirect sites answer every path with a
+         # temporary redirect, which -ac can't filter, flooding the count.
+         "-mc", "200,204,301,401,403", "-ac", "-t", str(threads), "-s", *px],
         timeout=600,
         on_line=_on_line,
         **proxymod.run_kw(proxy),

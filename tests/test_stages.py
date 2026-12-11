@@ -209,7 +209,7 @@ class OwnershipHelperTests(unittest.TestCase):
 
 class VulnScanTests(unittest.TestCase):
     def setUp(self):
-        # A scratch dir whose path contains a space to exercise shell quoting.
+        # A scratch dir whose path contains a space: it must stay one argument.
         self._tmp = tempfile.mkdtemp(prefix="bounty run ")
         self.outdir = Path(self._tmp)
         self.addCleanup(lambda: __import__("shutil").rmtree(self._tmp))
@@ -224,11 +224,11 @@ class VulnScanTests(unittest.TestCase):
             stages.vuln_scan("example.com", self.outdir, live_rows)
         return run
 
-    def test_paths_are_shell_quoted(self):
+    def test_paths_with_spaces_stay_one_argument(self):
         run = self._run_scan([{"host": "example.com", "status": 200}])
         cmd = run.call_args[0][0]
-        self.assertIn(shlex.quote(str(self.outdir / "nuclei.jsonl")), cmd)
-        self.assertIn(shlex.quote(str(self.outdir / "nuclei_targets.txt")), cmd)
+        self.assertIn(str(self.outdir / "nuclei.jsonl"), cmd)
+        self.assertIn(str(self.outdir / "nuclei_targets.txt"), cmd)
 
     def test_extra_targets_are_guarded_and_appended(self):
         from runner import scope
@@ -267,11 +267,11 @@ class VulnScanTests(unittest.TestCase):
             origins=[{"ip": "5.6.7.8"}, {"ip": "9.10.11.12"}],
         )
         origin_cmds = [c.args[0] for c in run.call_args_list
-                       if "nuclei_origin_" in c.args[0]]
+                       if "nuclei_origin_" in shlex.join(c.args[0])]
         self.assertEqual(len(origin_cmds), 2)
         for ip, cmd in zip(("5.6.7.8", "9.10.11.12"), origin_cmds):
-            self.assertIn("-sni example.com", cmd)
-            self.assertIn(shlex.quote("Host: example.com"), cmd)
+            self.assertEqual(cmd[cmd.index("-sni") + 1], "example.com")
+            self.assertEqual(cmd[cmd.index("-H") + 1], "Host: example.com")
             # Reaches the origin IP, not the hostname (which resolves to edge).
             targets = (self.outdir / f"nuclei_origin_{ip}.txt").read_text().splitlines()
             self.assertIn(f"https://{ip}", targets)
@@ -283,10 +283,10 @@ class VulnScanTests(unittest.TestCase):
             origins=[{"ip": "5.6.7.8"}, {"ip": "5.6.7.8"}, {"ip": None}, {}],
         )
         origin_cmds = [c.args[0] for c in run.call_args_list
-                       if "nuclei_origin_" in c.args[0]]
+                       if "nuclei_origin_" in shlex.join(c.args[0])]
         # One pass for the single unique IP; None/empty origins are skipped.
         self.assertEqual(len(origin_cmds), 1)
-        self.assertIn("nuclei_origin_5.6.7.8", origin_cmds[0])
+        self.assertIn("nuclei_origin_5.6.7.8", shlex.join(origin_cmds[0]))
 
     def _run_scan_with_origins(self, live_rows, origins):
         with mock.patch.object(utils, "have", return_value=True), \
@@ -346,3 +346,41 @@ class VulnScanTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class ArgvCommandTests(unittest.TestCase):
+    """nuclei/ffuf are run without a shell, so paths with spaces stay whole."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="bounty run ")
+        self.addCleanup(tmp.cleanup)
+        self.outdir = Path(tmp.name)
+
+    def test_nuclei_argv(self):
+        with mock.patch.object(utils, "have", return_value=True), \
+             mock.patch.object(utils, "run", return_value="") as run, \
+             mock.patch.object(utils, "log"), \
+             mock.patch.object(stages, "_resolve", return_value="8.8.8.8"):
+            stages.vuln_scan("example.com", self.outdir, [{"host": "example.com", "status": 200}],
+                             origins=[{"ip": "5.6.7.8"}], severity="low,high",
+                             concurrency=7, oast=False)
+        main, origin = [c.args[0] for c in run.call_args_list]
+        out = self.outdir
+        self.assertEqual(main, [
+            "nuclei", "-l", str(out / "nuclei_targets.txt"), "-severity", "low,high",
+            "-c", "7", "-ni", "-jsonl", "-silent", "-o", str(out / "nuclei.jsonl")])
+        self.assertEqual(origin, [
+            "nuclei", "-l", str(out / "nuclei_origin_5.6.7.8.txt"), "-severity", "low,high",
+            "-sni", "example.com", "-H", "Host: example.com", "-c", "7", "-ni",
+            "-jsonl", "-silent", "-o", str(out / "nuclei_origin_5.6.7.8.jsonl")])
+
+    def test_ffuf_argv(self):
+        wordlist = self.outdir / "word list.txt"
+        wordlist.write_text("admin\n")
+        with mock.patch.object(utils, "have", return_value=True), \
+             mock.patch.object(utils, "run", return_value="") as run, \
+             mock.patch.object(utils, "log"):
+            stages.content_discovery("example.com", self.outdir, str(wordlist), threads=9)
+        self.assertEqual(run.call_args.args[0], [
+            "ffuf", "-u", "https://example.com/FUZZ", "-w", str(wordlist),
+            "-mc", "200,204,301,401,403", "-ac", "-t", "9", "-s"])
