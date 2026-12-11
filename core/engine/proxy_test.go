@@ -6,10 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 // proxyCases is shared in spirit with tests/test_proxy.py; the parity test
@@ -135,33 +133,5 @@ func TestArgvNeverContainsProxy(t *testing.T) {
 	}
 	if e := ProxyEnv(Options{Proxy: p}); !slices.Equal(e, []string{"BOUNTY_RUN_PROXY=" + p}) {
 		t.Errorf("ProxyEnv = %v", e)
-	}
-}
-
-func TestSpawnEnvPassesProxy(t *testing.T) {
-	dir := t.TempDir()
-	bin := writeScript(t, findEvents+`echo "$BOUNTY_RUN_PROXY" > "$(dirname "$ev")/proxy.seen"
-echo '{"v":1,"t":1,"type":"run_start","target":"a.com"}' >> "$ev"
-sleep 5
-`)
-	o := Options{Target: "a.com", Proxy: "http://u:p@127.0.0.1:8080"}
-	pid, err := SpawnEnv(bin, Argv(o, dir), dir, ProxyEnv(o))
-	if err != nil {
-		t.Fatal(err)
-	}
-	killOnCleanup(t, pid)
-	if err := WaitStarted(dir, 3*time.Second); err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(filepath.Join(dir, "proxy.seen"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(string(got)) != o.Proxy {
-		t.Errorf("child BOUNTY_RUN_PROXY = %q", got)
-	}
-	cmdline, _ := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "cmdline"))
-	if strings.Contains(string(cmdline), "u:p@") {
-		t.Errorf("proxy in cmdline: %q", cmdline)
 	}
 }

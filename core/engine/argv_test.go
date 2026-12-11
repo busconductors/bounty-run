@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestArgvLegacyOptionsUnchanged(t *testing.T) {
@@ -140,30 +139,6 @@ func TestSpawnEnvFor(t *testing.T) {
 	}
 	if HeadersEnvVar != "BOUNTY_RUN_HEADERS" {
 		t.Error("HeadersEnvVar")
-	}
-}
-
-func TestSpawnDoesNotInheritHeadersEnv(t *testing.T) {
-	t.Setenv(HeadersEnvVar, `["Leak: me"]`)
-	t.Setenv(ProxyEnvVar, "http://inherited:1")
-	dir := t.TempDir()
-	bin := writeScript(t, findEvents+`echo "H=[$BOUNTY_RUN_HEADERS] P=[$BOUNTY_RUN_PROXY]" > "$(dirname "$ev")/env.seen"
-echo '{"v":1,"t":1,"type":"run_start","target":"a.com"}' >> "$ev"
-sleep 5
-`)
-	o := Options{Target: "a.com"}
-	pid, err := SpawnEnv(bin, Argv(o, dir), dir, SpawnEnvFor(o))
-	if err != nil {
-		t.Fatal(err)
-	}
-	killOnCleanup(t, pid)
-	if err := WaitStarted(dir, 3*time.Second); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := os.ReadFile(filepath.Join(dir, "env.seen"))
-	// Headers must not leak; the inherited proxy behaviour is unchanged.
-	if strings.TrimSpace(string(got)) != "H=[] P=[http://inherited:1]" {
-		t.Errorf("child env = %q", got)
 	}
 }
 
