@@ -1,3 +1,9 @@
+## [1.9.0] - 2026-12-11
+
+### Added
+
+- Windows support: process-tree control, shell=False argv-list subprocess calls, Windows process start time, Chrome/Edge screenshot detection, UTF-8 mode, DLL search path reset, Windows-safe repro output and IPv6 filenames.
+
 ## [1.8.1] - 2026-12-11
 
 ### Added
