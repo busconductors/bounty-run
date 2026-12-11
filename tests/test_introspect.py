@@ -16,7 +16,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from runner import __version__, launcher, stage_registry  # noqa: E402
+from runner import __version__, introspect, launcher, stage_registry  # noqa: E402
 
 ENTRY = ROOT / "bounty_run.py"
 BRIEF_TOOLS = {
@@ -343,3 +343,17 @@ def test_doctor_keeps_legacy_fields(tmp_path):
     assert json.loads(r.stdout)["schema"] == 2
     for name, t in tools.items():
         assert t["install_hint"] and t["status"], name
+
+
+def test_probe_output_reads_to_eof_and_stops_at_the_cap(monkeypatch):
+    assert introspect._probe_output([sys.executable, "-c", "print('v1.2')"]) == "v1.2\n"
+    monkeypatch.setattr(introspect, "PROBE_OUTPUT_CAP", 8192)
+    flood = "import sys\nwhile True: sys.stdout.write('x' * 4096)"
+    assert len(introspect._probe_output([sys.executable, "-c", flood])) >= 8192
+
+
+def test_probe_output_times_out_on_a_pipe_held_by_a_grandchild(monkeypatch):
+    monkeypatch.setattr(introspect, "PROBE_TIMEOUT_S", 0.5)
+    started = time.monotonic()
+    assert introspect._probe_output(["sh", "-c", "sleep 30 & wait"]) is None
+    assert time.monotonic() - started < 5
