@@ -90,7 +90,8 @@ def nmap_scan(target: str, outdir: Path, rows: list[dict] | None = None,
         port_list = _sorted_port_list({ip: discovered[ip] for ip in ips})
         utils.log(f"  service/version scan of {len(ips)} IP(s) [{port_list}]")
         utils.run(
-            f"nmap -T4 -sT -sV -sC -p {port_list} --open -oX {xml_path} {' '.join(ips)}",
+            ["nmap", "-T4", "-sT", "-sV", "-sC", "-p", port_list, "--open",
+             "-oX", str(xml_path), *ips],
             timeout=timeout,
         )
     elif full:
@@ -102,8 +103,8 @@ def nmap_scan(target: str, outdir: Path, rows: list[dict] | None = None,
         host_timeout = max(timeout - 60, 60)
         utils.log(f"  phase 1/2: deep scan of {len(ips)} IP(s) [-T4 -sT --top-ports 10000 --open]")
         utils.run(
-            f"nmap -T4 -sT --top-ports 10000 --open --max-retries 2 --host-timeout {host_timeout}s "
-            f"-oX {xml_path} {' '.join(ips)}",
+            ["nmap", "-T4", "-sT", "--top-ports", "10000", "--open", "--max-retries", "2",
+             "--host-timeout", f"{host_timeout}s", "-oX", str(xml_path), *ips],
             timeout=timeout,
         )
         open_ports = _open_ports_from_xml(xml_path)
@@ -114,13 +115,15 @@ def nmap_scan(target: str, outdir: Path, rows: list[dict] | None = None,
         port_list = _sorted_port_list(open_ports)
         utils.log(f"  phase 2/2: service/version scan of open ports [{port_list}]")
         utils.run(
-            f"nmap -T4 -sT -sV -sC -p {port_list} --open -oX {xml_path} {' '.join(ips)}",
+            ["nmap", "-T4", "-sT", "-sV", "-sC", "-p", port_list, "--open",
+             "-oX", str(xml_path), *ips],
             timeout=timeout,
         )
     else:
         utils.log(f"  scanning {len(ips)} IP(s) [-T4 -sT -sV -sC --top-ports 1000]")
         utils.run(
-            f"nmap -T4 -sT -sV -sC --top-ports 1000 --open -oX {xml_path} {' '.join(ips)}",
+            ["nmap", "-T4", "-sT", "-sV", "-sC", "--top-ports", "1000", "--open",
+             "-oX", str(xml_path), *ips],
             timeout=timeout,
         )
 

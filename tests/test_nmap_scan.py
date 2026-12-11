@@ -1,5 +1,6 @@
 """Tests for runner/nmap_scan.py (Phase 8)."""
 import json
+import shlex
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -139,7 +140,7 @@ class TestNmapScan(unittest.TestCase):
             outdir = Path(d)
 
             def fake_run(cmd, timeout=900):
-                captured["cmd"] = cmd
+                captured["cmd"] = shlex.join(cmd)
                 (outdir / "nmap.xml").write_text(NMAP_XML)
                 return ""
 
@@ -162,7 +163,7 @@ class TestNmapScan(unittest.TestCase):
             outdir = Path(d)
 
             def fake_run(cmd, timeout=900):
-                captured["cmds"].append(cmd)
+                captured["cmds"].append(shlex.join(cmd))
                 (outdir / "nmap.xml").write_text(NMAP_XML)
                 return ""
 
@@ -194,7 +195,7 @@ class TestNmapScan(unittest.TestCase):
             outdir = Path(d)
 
             def fake_run(cmd, timeout=900):
-                captured["cmds"].append(cmd)
+                captured["cmds"].append(shlex.join(cmd))
                 (outdir / "nmap.xml").write_text(empty_xml)
                 return ""
 
@@ -392,6 +393,51 @@ class TestNseEvidenceAndFile(unittest.TestCase):
             self.assertEqual(set(c["cert"]), {"cn", "sans", "not_after"})
 
 
+class TestNmapArgv(unittest.TestCase):
+    """nmap is run without a shell: an XML path with spaces stays one argument."""
+
+    def _cmds(self, full, discovered=None):
+        cmds = []
+        with TemporaryDirectory(prefix="bounty run ") as d:
+            outdir = Path(d)
+            xml = str(outdir / "nmap.xml")
+
+            def fake_run(cmd, timeout=900):
+                cmds.append(cmd)
+                (outdir / "nmap.xml").write_text(NMAP_XML)
+                return ""
+
+            with mock.patch.object(nmap_scan.utils, "have", return_value=True), \
+                 mock.patch.object(nmap_scan, "_candidate_ips",
+                                   return_value=["1.1.1.1", "2.2.2.2"]), \
+                 mock.patch.object(nmap_scan.portdisc_scan, "discover", return_value=discovered), \
+                 mock.patch.object(nmap_scan.utils, "log"), \
+                 mock.patch.object(nmap_scan.utils, "run", side_effect=fake_run):
+                nmap_scan.nmap_scan("example.com", outdir, [], full=full,
+                                    naabu=discovered is not None)
+        return cmds, xml
+
+    def test_default_argv(self):
+        cmds, xml = self._cmds(full=False)
+        self.assertEqual(cmds, [[
+            "nmap", "-T4", "-sT", "-sV", "-sC", "--top-ports", "1000", "--open",
+            "-oX", xml, "1.1.1.1", "2.2.2.2"]])
+
+    def test_full_argv(self):
+        cmds, xml = self._cmds(full=True)
+        self.assertEqual(cmds, [
+            ["nmap", "-T4", "-sT", "--top-ports", "10000", "--open", "--max-retries", "2",
+             "--host-timeout", "840s", "-oX", xml, "1.1.1.1", "2.2.2.2"],
+            ["nmap", "-T4", "-sT", "-sV", "-sC", "-p", "22,80,443", "--open",
+             "-oX", xml, "1.1.1.1", "2.2.2.2"]])
+
+    def test_naabu_fed_argv(self):
+        cmds, xml = self._cmds(full=False, discovered={"1.1.1.1": {"443", "80"}})
+        self.assertEqual(cmds, [[
+            "nmap", "-T4", "-sT", "-sV", "-sC", "-p", "80,443", "--open",
+            "-oX", xml, "1.1.1.1"]])
+
+
 class TestNaabuDiscovery(unittest.TestCase):
     """--naabu: discovery feeds the -sV -sC phase; missing tool falls back."""
 
@@ -401,7 +447,7 @@ class TestNaabuDiscovery(unittest.TestCase):
             outdir = Path(d)
 
             def fake_run(cmd, timeout=900):
-                cmds.append(cmd)
+                cmds.append(shlex.join(cmd))
                 (outdir / "nmap.xml").write_text(NMAP_XML)
                 return ""
 
