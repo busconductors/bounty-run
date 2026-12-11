@@ -235,13 +235,17 @@ def _discover_invoked_tools():
         re.compile(r'SHIM_NAME\s*=\s*["\']([A-Za-z0-9_-]+)["\']'),
         re.compile(r'\brun\(\s*f?["\']([a-z][a-z0-9_-]+) '),
         re.compile(r'^\s+f?"([a-z][a-z0-9_-]+) -', re.M),
+        # argv lists: run(["x", ...]) and cmd/cdx/..._ARGV = ["x", ...]
+        re.compile(r'\brun\(\s*\[\s*["\']([a-z][a-z0-9_-]+)["\']'),
+        re.compile(r'\b(?:cmd\d?|cdx|[A-Z_]+_ARGV)\s*=\s*\[\s*\[?\s*["\']([a-z][a-z0-9_-]+)["\']'),
     ]
     for f in (ROOT / "runner").glob("*.py"):
         src = f.read_text()
         for p in pats:
             found.update(p.findall(src))
     vendored = {p.stem for p in (ROOT / "runner" / "vendor").glob("*.py")}
-    return found | vendored
+    # go and sudo drive `setup` (installer prerequisites), they are not scan tools
+    return (found - {"go", "sudo"}) | vendored
 
 
 def test_doctor_lists_every_invoked_tool(tmp_path):
