@@ -1,4 +1,4 @@
-[+] Bounty Runner v1.7.0 — target: a.com
+[+] Bounty Runner v<VERSION> — target: a.com
 [+] output dir: <OUT>
 ────────────────────────────────────────────────────────────────
                STAGE 1/23 - SUBDOMAIN ENUMERATION               

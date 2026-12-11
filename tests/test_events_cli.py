@@ -34,6 +34,7 @@ from runner import (  # noqa: E402
     tech_scan,
     tls_scan,
     waf_scan,
+    __version__,
 )
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "cli_golden_stdout.txt"
@@ -107,7 +108,7 @@ def run_cli(extra=(), overrides=None):
             exc = e
         finally:
             events.reset()
-    out = buf.getvalue().replace(tmp, "<OUT>")
+    out = buf.getvalue().replace(tmp, "<OUT>").replace(__version__, "<VERSION>")
     return rc, out, tmpdir, exc
 
 
