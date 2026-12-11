@@ -1,7 +1,6 @@
 """Engine paths: data root, bundled resources and the shcheck command when frozen."""
 import contextlib
 import io
-import shlex
 import subprocess
 import sys
 from contextlib import ExitStack
@@ -55,16 +54,15 @@ def test_resource_frozen_uses_meipass(monkeypatch, tmp_path):
     assert paths.resource("assets/x") == REPO / "assets" / "x"
 
 
-def test_shcheck_command_unfrozen_unchanged(monkeypatch):
+def test_shcheck_argv_unfrozen_unchanged(monkeypatch):
     monkeypatch.delattr(sys, "frozen", raising=False)
-    assert paths.shcheck_command() == f"python3 {REPO / 'runner' / 'vendor' / 'shcheck.py'}"
+    assert paths.shcheck_argv() == ["python3", str(REPO / "runner" / "vendor" / "shcheck.py")]
 
 
-def test_shcheck_command_frozen_uses_executable(monkeypatch):
+def test_shcheck_argv_frozen_uses_executable(monkeypatch):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "executable", "/opt/My App/bounty-run")
-    cmd = paths.shcheck_command()
-    assert shlex.split(cmd) == ["/opt/My App/bounty-run", "_shcheck"]
+    assert paths.shcheck_argv() == ["/opt/My App/bounty-run", "_shcheck"]
 
 
 def test_shcheck_dispatch_only_when_frozen():

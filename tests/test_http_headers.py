@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from runner import http_headers
+from runner import http_headers, httpclient, proxy
 
 SAMPLE_SHCHECK_JSON = (
     '{"https://example.com": {'
@@ -123,6 +123,32 @@ class TestLiveHosts(unittest.TestCase):
         with mock.patch.object(http_headers, "_resolve", side_effect=fake_resolve):
             hosts = http_headers._live_hosts(Path("/tmp"), "example.com", ["example.com", "localhost"])
         self.assertEqual(hosts, ["example.com"])
+
+
+class TestShcheckArgv(unittest.TestCase):
+    def _cmd(self, tool_proxy_args=(), **kw):
+        with mock.patch.object(http_headers, "_live_hosts", return_value=["a.test", "b.test"]), \
+             mock.patch.object(http_headers.paths, "shcheck_argv",
+                               return_value=["/opt/My App/bounty-run", "_shcheck"]), \
+             mock.patch.object(httpclient, "tool_proxy_args", return_value=list(tool_proxy_args)), \
+             mock.patch.object(http_headers.utils, "log"), \
+             mock.patch.object(http_headers.utils, "run", return_value="{}") as run:
+            http_headers.security_headers_scan("a.test", Path("/tmp"), **kw)
+        return run.call_args.args[0]
+
+    BASE = ["/opt/My App/bounty-run", "_shcheck", "-j", "-d", "-g",
+            "https://a.test", "https://b.test"]
+
+    def test_argv(self):
+        self.assertEqual(self._cmd(), self.BASE)
+
+    def test_deprecated_and_client_proxy(self):
+        cmd = self._cmd(include_deprecated=True, tool_proxy_args=["--proxy", "http://h:1"])
+        self.assertEqual(cmd, [*self.BASE, "-k", "--proxy", "http://h:1"])
+
+    def test_run_proxy(self):
+        cmd = self._cmd(proxy=proxy.parse("socks5://h:1080"))
+        self.assertEqual(cmd, [*self.BASE, "--proxy", "socks5://h:1080"])
 
 
 if __name__ == "__main__":

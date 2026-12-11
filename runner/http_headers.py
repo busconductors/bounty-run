@@ -68,20 +68,20 @@ def security_headers_scan(target: str, outdir: Path, hosts: list[str] | None = N
         return []
 
     urls = [f"https://{h}" for h in live]
-    cmd = f"{paths.shcheck_command()} -j -d -g {' '.join(urls)}"
+    cmd = [*paths.shcheck_argv(), "-j", "-d", "-g", *urls]
     if include_deprecated:
-        cmd += " -k"
+        cmd.append("-k")
     from runner import proxy as proxymod
     if proxy is not None:
         if not proxymod.gate(proxy, "shcheck"):
             return []
-        cmd += proxy.cli("shcheck")
+        cmd += proxy.args_for("shcheck") or []
     else:
         # legacy path: proxy configured only on the shared HTTP client
         from runner import httpclient
         proxy_args = httpclient.tool_proxy_args("shcheck")
         if proxy_args:
-            cmd += " " + " ".join(proxy_args)
+            cmd += proxy_args
     raw = utils.run(cmd, outfile=str(Path(outdir) / "security_headers.json"), timeout=120,
                     **proxymod.run_kw(proxy))
     data = _parse_shcheck_json(raw)

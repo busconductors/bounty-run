@@ -1,4 +1,5 @@
 """C13: migrated modules use the shared client / proxy forwarding."""
+import shlex
 from unittest import mock
 
 from runner import http_headers, httpclient
@@ -16,7 +17,7 @@ class TestShcheckProxy:
              mock.patch.object(http_headers.utils, "log"), \
              mock.patch.object(http_headers.utils, "warn"), \
              mock.patch.object(http_headers.utils, "run",
-                               side_effect=lambda cmd, **kw: captured.setdefault("cmd", cmd) or "{}"), \
+                               side_effect=lambda cmd, **kw: captured.setdefault("cmd", shlex.join(cmd)) or "{}"), \
              mock.patch.object(http_headers, "_live_hosts", return_value=["example.com"]):
             http_headers.security_headers_scan("example.com", tmp_path)
         return captured["cmd"]

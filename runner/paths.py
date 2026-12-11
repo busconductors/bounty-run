@@ -4,7 +4,6 @@ Nothing here is resolved at import time: ``BOUNTY_RUN_DATA`` and ``sys.frozen``
 are read when the functions are called, so callers and tests can set them.
 """
 import os
-import shlex
 import sys
 from pathlib import Path
 
@@ -34,11 +33,11 @@ def shcheck_script() -> Path:
     return resource("runner/vendor/shcheck.py")
 
 
-def shcheck_command() -> str:
-    """Command prefix that runs the vendored shcheck (frozen: re-enters the executable)."""
+def shcheck_argv() -> list[str]:
+    """Argv prefix that runs the vendored shcheck (frozen: re-enters the executable)."""
     if is_frozen():
-        return f"{shlex.quote(sys.executable)} _shcheck"
-    return f"python3 {shcheck_script()}"
+        return [sys.executable, "_shcheck"]
+    return ["python3", str(shcheck_script())]
 
 
 def child_env(base: dict | None = None) -> dict | None:

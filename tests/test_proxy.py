@@ -289,7 +289,7 @@ def test_headers_skipped_under_https_proxy_but_runs_under_socks(tmp_path):
              mock.patch.object(utils, "log"):
             http_headers.security_headers_scan("example.com", tmp_path, proxy=SOCKS)
     cmd = run2.call_args[0][0]
-    assert "--proxy socks5://h:1080" in cmd
+    assert "--proxy socks5://h:1080" in shlex.join(cmd)
     assert run2.call_args.kwargs["proxy"] is SOCKS
 
 
