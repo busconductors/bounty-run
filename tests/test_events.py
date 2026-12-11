@@ -7,6 +7,8 @@ import threading
 import unittest
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from runner import events  # noqa: E402
@@ -256,3 +258,16 @@ class TestControl(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_write_run_json_on_windows_uses_no_posix_calls(tmp_path, monkeypatch):
+    # The FILETIME read itself is Windows-only and cannot run here.
+    monkeypatch.setattr(events.sys, "platform", "win32")
+    monkeypatch.setattr(events, "run_dir", lambda: tmp_path)
+    monkeypatch.setattr(events, "_windows_pid_start", lambda: 133000000000000000)
+    monkeypatch.delattr(events.os, "getpgrp")
+    monkeypatch.setattr(events.subprocess, "run", lambda *a, **k: pytest.fail("spawned ps"))
+    events.write_run_json("example.com", {}, "1.0")
+    data = json.loads((tmp_path / "run.json").read_text())
+    assert data["pgid"] == data["pid"] == os.getpid()
+    assert data["pid_start"] == 133000000000000000

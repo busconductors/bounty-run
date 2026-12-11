@@ -214,7 +214,29 @@ def _parse_lstart(s: str) -> int:
     return calendar.timegm(time.strptime(norm, "%a %b %d %H:%M:%S %Y"))
 
 
+def _windows_pid_start() -> int:
+    """WINDOWS-ONLY: creation time of this process as the raw FILETIME value
+    (100 ns intervals since 1601-01-01 UTC), the unit the Go side compares
+    (``core/runstore/proc_windows.go``)."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.argtypes = []
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    filetime = ctypes.POINTER(wintypes.FILETIME)
+    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE, filetime, filetime, filetime, filetime]
+    kernel32.GetProcessTimes.restype = wintypes.BOOL
+    times = [wintypes.FILETIME() for _ in range(4)]  # created, exited, kernel, user
+    if not kernel32.GetProcessTimes(kernel32.GetCurrentProcess(),
+                                    *(ctypes.byref(t) for t in times)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+
+
 def _pid_start() -> int:
+    if sys.platform == "win32":  # WINDOWS-ONLY branch: no /proc, no ps
+        return _windows_pid_start()
     if sys.platform == "linux":
         stat = Path("/proc/self/stat").read_text()
         return int(stat.rsplit(")", 1)[1].split()[19])
@@ -234,7 +256,8 @@ def write_run_json(target: str, flags: dict, version: str) -> None:
         return
     data = {
         "pid": os.getpid(),
-        "pgid": os.getpgrp(),
+        # Windows has no process groups; the Go side ignores pgid there.
+        "pgid": os.getpid() if sys.platform == "win32" else os.getpgrp(),
         "pid_start": _pid_start(),
         "target": target,
         "flags": flags,
