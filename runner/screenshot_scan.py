@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from runner import events, evidence, stages, utils
+from runner import events, evidence, paths, stages, utils
 from runner.stages import _host_allowed, _resolve
 
 VIEWPORT = {"width": 1366, "height": 768}
@@ -216,6 +216,7 @@ def screenshot_scan(target: str, outdir: Path, rows=None, *, max_hosts: int = 20
                     extra_urls: list[str] | None = None) -> list[dict]:
     """Screenshot live web endpoints; one ``info`` finding per capture."""
     utils.log("web screenshots")
+    paths.reset_dll_search_path()  # the browser is not started through child_env
     pw_mod = _load_playwright()
     chromium = _find_chromium()
     if pw_mod is None and chromium is None:

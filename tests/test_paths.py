@@ -1,5 +1,6 @@
 """Engine paths: data root, bundled resources and the shcheck command when frozen."""
 import contextlib
+import ctypes
 import io
 import subprocess
 import sys
@@ -172,3 +173,18 @@ def test_default_wordlist_per_platform(tmp_path, monkeypatch):
     monkeypatch.setattr(paths.sys, "platform", "win32")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     assert paths.default_wordlist() == str(tmp_path / "bounty-run" / "wordlists" / "common.txt")
+
+
+def test_dll_search_path_is_reset_only_for_frozen_windows(monkeypatch):
+    windll = mock.MagicMock()
+    monkeypatch.setattr(ctypes, "windll", windll, raising=False)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(paths.sys, "platform", "linux")
+    paths.child_env({})
+    monkeypatch.setattr(paths.sys, "platform", "win32")
+    monkeypatch.setattr(sys, "frozen", False)
+    paths.child_env({})
+    assert not windll.mock_calls
+    monkeypatch.setattr(sys, "frozen", True)
+    paths.child_env({})
+    windll.kernel32.SetDllDirectoryW.assert_called_once_with(None)

@@ -49,6 +49,18 @@ def shcheck_argv() -> list[str]:
     return ["python3", str(shcheck_script())]
 
 
+def reset_dll_search_path() -> None:
+    """WINDOWS-ONLY, no-op elsewhere and outside a frozen build.
+
+    The PyInstaller bootloader points ``SetDllDirectoryW`` at its bundle dir and
+    child processes inherit that, so system tools could load the bundled DLLs.
+    """
+    if sys.platform != "win32" or not is_frozen():
+        return
+    import ctypes
+    ctypes.windll.kernel32.SetDllDirectoryW(None)
+
+
 def child_env(base: dict | None = None) -> dict | None:
     """Environment for external tools, or None (inherit) outside a frozen build.
 
@@ -56,9 +68,12 @@ def child_env(base: dict | None = None) -> dict | None:
     the frozen interpreter finds its libraries; system tools (curl, nmap, ...)
     must not load those bundled copies. Restore the caller's original value
     (saved as ``LD_LIBRARY_PATH_ORIG``), or drop the variable if there was none.
+
+    Call it before spawning: on Windows it also resets the DLL search path.
     """
     if not is_frozen():
         return None
+    reset_dll_search_path()
     env = dict(os.environ if base is None else base)
     orig = env.pop("LD_LIBRARY_PATH_ORIG", None)
     if orig is None:
