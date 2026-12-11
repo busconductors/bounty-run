@@ -26,6 +26,15 @@ def _prereq(name: str) -> str | None:
     return shutil.which(name)
 
 
+def _go_missing_detail() -> str:
+    """Why a go install cannot run. The engine never installs Go itself."""
+    if sys.platform == "win32":  # WINDOWS-ONLY branch
+        return ("go not found; install Go (winget install --exact --id GoLang.Go), "
+                "make sure %USERPROFILE%\\go\\bin is on PATH, then open a new terminal "
+                "and run setup again")
+    return "go not found"
+
+
 def _result(name: str, outcome: str, method: str | None = None, detail: str = "") -> dict:
     return {"name": name, "outcome": outcome, "method": method, "detail": detail}
 
@@ -90,7 +99,7 @@ def _plan(specs: list[introspect.ToolSpec]) -> tuple[list[dict], list[tuple[str,
         elif picked[0] == "manual":
             done.append(_result(spec.name, "manual", "manual", picked[1]))
         elif picked[0] == "go" and not _prereq("go"):
-            done.append(_result(spec.name, "failed", "go", "go not found"))
+            done.append(_result(spec.name, "failed", "go", _go_missing_detail()))
         else:
             pending.append((spec.name, picked[0], picked[1]))
     return done, pending

@@ -129,3 +129,20 @@ def test_setup_naabu_lists_libpcap_prereq_before_go_install(capsys):
     cmds = _cmds(run)
     assert cmds[0] == ["sudo", "apt", "install", "-y", "libpcap-dev"]
     assert cmds[1][:2] == ["go", "install"] and "naabu" in cmds[1][2]
+
+
+def test_setup_go_missing_on_windows_names_the_remedy(capsys, monkeypatch):
+    monkeypatch.setattr(setup.sys, "platform", "win32")
+    rc, run = _run(["subfinder", "--yes", "--json"], set())
+    assert rc == 0
+    run.assert_not_called()  # the engine never installs Go itself
+    r = _results(capsys)["subfinder"]
+    assert r["outcome"] == "failed" and r["method"] == "go"
+    assert "winget install --exact --id GoLang.Go" in r["detail"]
+    assert "%USERPROFILE%\\go\\bin" in r["detail"] and "PATH" in r["detail"]
+
+
+def test_setup_go_missing_on_linux_message_is_unchanged(capsys, monkeypatch):
+    monkeypatch.setattr(setup.sys, "platform", "linux")
+    _run(["subfinder", "--json"], set())
+    assert _results(capsys)["subfinder"]["detail"] == "go not found"
