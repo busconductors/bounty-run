@@ -1,5 +1,6 @@
 """Tests for runner/portdisc_scan.py (naabu discovery)."""
 import ipaddress
+import shlex
 from unittest import mock
 
 import pytest
@@ -47,7 +48,7 @@ def test_command_and_salvage_on_nonzero_exit():
     seen = {}
 
     def fake_run(cmd, timeout=0, on_line=None, **kw):
-        seen["cmd"] = cmd
+        seen["cmd"] = shlex.join(cmd)
         for ln in ('{"ip":"8.8.8.8","port":53}', '{"ip":"8.8.8.8","port":443}'):
             on_line(ln)
         return ""  # run() yields nothing useful after a crash; lines were streamed
@@ -66,7 +67,7 @@ def test_full_uses_all_ports_and_returned_text_is_parsed():
     seen = {}
 
     def fake_run(cmd, timeout=0, on_line=None, **kw):
-        seen["cmd"] = cmd
+        seen["cmd"] = shlex.join(cmd)
         return '{"ip":"8.8.8.8","port":8080}\n'
 
     with mock.patch.object(pd.utils, "have", return_value=True), \
@@ -105,3 +106,17 @@ def test_no_targets_means_no_run():
          mock.patch.object(pd.utils, "run") as run:
         assert pd.discover(["10.9.9.9"]) == {}
     run.assert_not_called()
+
+
+@pytest.mark.parametrize("full,ports", [(False, ["-top-ports", "1000"]), (True, ["-p", "-"])])
+def test_naabu_argv_keeps_spaced_list_path_whole(tmp_path, monkeypatch, full, ports):
+    spaced = tmp_path / "tmp dir"
+    spaced.mkdir()
+    monkeypatch.setattr(pd.tempfile, "tempdir", str(spaced))
+    with mock.patch.object(pd.utils, "have", return_value=True), \
+         mock.patch.object(pd, "_host_allowed", return_value=True), \
+         mock.patch.object(pd.utils, "run", return_value="") as run:
+        pd.discover(["8.8.8.8"], full=full)
+    cmd = run.call_args.args[0]
+    assert cmd[3].startswith(str(spaced))
+    assert cmd == ["naabu", "-json", "-list", cmd[3], *ports, "-rate", "1000", "-silent"]

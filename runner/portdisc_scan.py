@@ -107,10 +107,10 @@ def discover(ips: list[str], full: bool = False,
     try:
         with os.fdopen(fd, "w") as fh:
             fh.write("\n".join(targets) + "\n")
-        ports = "-p -" if full else "-top-ports 1000"
-        utils.log(f"  discovering {len(targets)} IP(s) [naabu {ports} -rate 1000]")
+        ports = ["-p", "-"] if full else ["-top-ports", "1000"]
+        utils.log(f"  discovering {len(targets)} IP(s) [naabu {' '.join(ports)} -rate 1000]")
         text = utils.run(
-            f"naabu -json -list {tmp} {ports} -rate 1000 -silent",
+            ["naabu", "-json", "-list", tmp, *ports, "-rate", "1000", "-silent"],
             timeout=timeout, on_line=lines.append)
     finally:
         try:
