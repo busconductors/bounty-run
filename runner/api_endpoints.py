@@ -16,7 +16,6 @@ so the command is `katana -u <url> -d <depth> -jc -jsonl -silent`.  Each JSONL
 line carries the crawled URL at request.endpoint.
 """
 import json
-import shlex
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -100,9 +99,11 @@ def _crawl(url: str, depth: int, timeout: int, proxy=None) -> list[str]:
         if endpoint:
             urls.append(endpoint)
 
+    cmd = ["katana", "-u", url, "-d", str(depth), "-jc", "-jsonl", "-silent"]
+    if proxy is not None:
+        cmd += proxy.args_for("katana") or []
     utils.run(
-        f"katana -u {shlex.quote(url)} -d {depth} -jc -jsonl -silent"
-        f"{proxy.cli('katana') if proxy is not None else ''}",
+        cmd,
         timeout=timeout,
         on_line=_on_line,
         capture=False,

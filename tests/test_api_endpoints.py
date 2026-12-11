@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
+from runner import proxy as proxymod  # noqa: E402
 from runner import api_endpoints
 
 
@@ -124,6 +125,16 @@ class TestGuards(unittest.TestCase):
             self.assertEqual(
                 api_endpoints.api_endpoints_scan("example.com", Path("/tmp"),
                                                  hosts=["internal"]), [])
+
+
+class TestArgv(unittest.TestCase):
+    def test_katana_argv_with_and_without_proxy(self):
+        base = ["katana", "-u", "https://a.com/?x=1&y=2", "-d", "3", "-jc", "-jsonl", "-silent"]
+        px = proxymod.parse("http://u:pw@h:8080")
+        for proxy, extra in ((None, []), (px, ["-proxy", "http://u:pw@h:8080"])):
+            with mock.patch.object(api_endpoints.utils, "run", return_value="") as run:
+                api_endpoints._crawl("https://a.com/?x=1&y=2", 3, 30, proxy=proxy)
+            self.assertEqual(run.call_args.args[0], [*base, *extra])
 
 
 if __name__ == "__main__":
