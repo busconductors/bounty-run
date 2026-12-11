@@ -23,7 +23,6 @@ a host+url, a short hash of the msg is appended so `report.dedupe` keeps both.
 import hashlib
 import json
 import re
-import shlex
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -141,10 +140,13 @@ def _scan_host(host: str, nikto_dir: Path, maxtime: int, proxy=None) -> list[dic
     out = nikto_dir / f"{host}.json"
     try:
         out.unlink(missing_ok=True)  # never parse a stale file from a prior run
+        cmd = ["nikto", "-h", f"https://{host}", "-Format", "json", "-o", str(out),
+               "-maxtime", f"{int(maxtime)}s", "-timeout", "10", "-nointeractive",
+               "-ask", "no"]
+        if proxy is not None:
+            cmd += proxy.args_for("nikto") or []
         utils.run(
-            f"nikto -h {shlex.quote('https://' + host)} -Format json "
-            f"-o {shlex.quote(str(out))} -maxtime {int(maxtime)}s -timeout 10 "
-            f"-nointeractive -ask no{proxy.cli('nikto') if proxy is not None else ''}",
+            cmd,
             timeout=int(maxtime) + 60,
             **proxymod.run_kw(proxy),
         )

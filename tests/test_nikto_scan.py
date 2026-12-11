@@ -6,21 +6,20 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
+from runner import proxy as proxymod
 from runner import nikto_scan, report
 
 FIXTURE = Path(__file__).parent / "fixtures" / "phase12" / "nikto.json"
 FIXTURE_RAW = FIXTURE.read_text()
 
 
-def _out_path(cmd: str) -> Path:
-    """Pull the `-o <path>` argument out of a nikto command line."""
-    argv = shlex.split(cmd)
-    return Path(argv[argv.index("-o") + 1])
+def _out_path(cmd: list) -> Path:
+    """Pull the `-o <path>` argument out of a nikto argv."""
+    return Path(cmd[cmd.index("-o") + 1])
 
 
-def _host_of(cmd: str) -> str:
-    argv = shlex.split(cmd)
-    return argv[argv.index("-h") + 1].split("://", 1)[1]
+def _host_of(cmd: list) -> str:
+    return cmd[cmd.index("-h") + 1].split("://", 1)[1]
 
 
 class _Base(unittest.TestCase):
@@ -152,6 +151,7 @@ class TestScan(_Base):
         nikto_scan.nikto_scan("example.com", self.outdir, ["example.com"])
         self.assertEqual(len(self.calls), 1)
         cmd, timeout = self.calls[0]
+        cmd = shlex.join(cmd)
         self.assertIn("-maxtime 300s", cmd)
         self.assertIn("-timeout 10", cmd)
         self.assertIn("-nointeractive", cmd)
@@ -203,7 +203,7 @@ class TestScan(_Base):
 
     def test_run_exception_never_raises(self):
         def boom(cmd, timeout=None, **kw):
-            if "a.example.com" in cmd:
+            if "a.example.com" in shlex.join(cmd):
                 raise RuntimeError("boom")
             return self._fake_run(cmd, timeout=timeout)
         self.run.side_effect = boom
@@ -217,6 +217,20 @@ class TestScan(_Base):
         nikto_scan.nikto_scan("example.com", self.outdir, ["a.example.com"])
         self.assertEqual({_host_of(c) for c, _ in self.calls},
                          {"example.com", "a.example.com"})
+
+
+class TestArgv(_Base):
+    def test_nikto_argv_keeps_spaced_output_path_whole(self):
+        outdir = self.outdir / "with space"
+        outdir.mkdir()
+        px = proxymod.parse("http://h:8080")
+        for proxy, tail in ((None, []), (px, ["-useproxy", "http://h:8080"])):
+            self.calls.clear()
+            nikto_scan.nikto_scan("example.com", outdir, ["example.com"], proxy=proxy)
+            self.assertEqual(self.calls[0][0], [
+                "nikto", "-h", "https://example.com", "-Format", "json",
+                "-o", str(outdir / "nikto" / "example.com.json"), "-maxtime", "300s",
+                "-timeout", "10", "-nointeractive", "-ask", "no", *tail])
 
 
 if __name__ == "__main__":
