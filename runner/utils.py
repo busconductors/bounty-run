@@ -95,11 +95,35 @@ _TERM_GRACE_S = 5     # SIGTERM -> SIGKILL grace on cancel/skip
 _JOIN_S = 5           # bounded reader join after a kill
 
 
-def _tool_name(cmd: str) -> str:
-    try:
-        argv = shlex.split(cmd)
-    except ValueError:
-        argv = cmd.split()
+# A command is one shell string (shell=True), one argv list (shell=False), or a
+# list of argv lists run like ``a && b``.
+Command = str | list[str] | list[list[str]]
+
+
+def _steps(cmd: Command) -> list:
+    if isinstance(cmd, str) or isinstance(cmd[0], str):
+        return [cmd]
+    return list(cmd)
+
+
+def _display(steps: list, stdin, redirect) -> str:
+    """The command as logged: argv lists rendered in POSIX shell syntax."""
+    text = " && ".join(s if isinstance(s, str) else shlex.join(s) for s in steps)
+    if stdin == subprocess.DEVNULL:
+        text += " </dev/null"
+    if redirect is not None:
+        text += f" > {shlex.quote(str(redirect))} 2>&1"
+    return text
+
+
+def _tool_name(cmd: str | list[str]) -> str:
+    if isinstance(cmd, str):
+        try:
+            argv = shlex.split(cmd)
+        except ValueError:
+            argv = cmd.split()
+    else:
+        argv = cmd
     return os.path.basename(argv[0]) if argv else ""
 
 
@@ -150,75 +174,36 @@ def _join(readers: list, timeout: float) -> None:
         t.join(max(0.0, deadline - time.monotonic()))
 
 
-def run(cmd: str, outfile: str = None, timeout: int = 180,
-        on_line: Callable[[str], None] | None = None, proxy=None,
-        capture: bool = True) -> str:
-    """Run a shell command, return stdout only; surface stderr on failure.
+def _spawn(step, env, stdin, redirect) -> subprocess.Popen:
+    kwargs = dict(
+        shell=isinstance(step, str),
+        env=env,
+        stdin=stdin,
+        start_new_session=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+    )
+    if redirect is None:
+        return subprocess.Popen(step, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs)
+    with open(redirect, "wb") as fh:  # the child keeps its own handle
+        return subprocess.Popen(step, stdout=fh, stderr=subprocess.STDOUT, **kwargs)
 
-    Both pipes are drained line by line on reader threads (each line becomes
-    an `output` event; stdout lines also go to `on_line`).  The control file
-    is polled every 250 ms; RunCancelled / StageSkipped kill the tool's
-    process group and propagate.
 
-    ``capture`` (default ``True``) keeps today's behaviour: the full stdout is
-    accumulated and returned. Pass ``capture=False`` for a streaming caller that
-    consumes every line via ``on_line`` and does not need the aggregate (nuclei,
-    katana): stdout is then neither buffered in a list nor joined into a second
-    full copy, so a multi-hundred-MB/GB tool stream no longer balloons the
-    engine's RSS. ``run`` returns ``""`` in that mode. stderr is always captured
-    (it is small and needed for the failure message).
-
-    ``proxy`` (a ``runner.proxy.ProxyConfig``): the child gets every proxy env
-    var (defence in depth for env-reading tools; ``NO_PROXY`` cleared), and the
-    proxy's secrets are redacted from the logged command, output events and
-    the stderr warning. Without it the child env is left untouched.
-    """
-    extra = tuple(proxy.secrets) if proxy is not None else ()
-    env = {**os.environ, **proxy.env()} if proxy is not None else None
-    if paths.is_frozen():  # frozen: child tools must not inherit the bundle's library path
-        env = paths.child_env(env)
-    log(f"  $ {_redact(cmd, extra)}")
-    try:
-        proc = subprocess.Popen(
-            cmd,
-            shell=True,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            bufsize=1,
-        )
-    except Exception as e:  # noqa: BLE001
-        warn(f"  failed: {_redact(str(e), extra)}")
-        return ""
-
-    tool = _tool_name(cmd)
-    stage = events.current_stage() or ""
-    # out_raw is None when not capturing: stdout lines are still emitted and fed
-    # to on_line by _pump, but never retained (the balloon fix).
-    out_raw: list[str] | None = [] if capture else None
-    err_raw: list[str] = []
-    readers = [
-        threading.Thread(target=_pump, daemon=True,
-                         args=(proc.stdout, out_raw, "stdout", stage, tool, on_line, extra)),
-        threading.Thread(target=_pump, daemon=True,
-                         args=(proc.stderr, err_raw, "stderr", stage, tool, None, extra)),
-    ]
+def _supervise(proc: subprocess.Popen, readers: list, deadline: float, timeout: int) -> bool:
+    """Wait for ``proc`` and its readers. False on timeout or internal failure."""
     registered = False
     try:
         for t in readers:
             t.start()
         events.register_child(proc.pid)
         registered = True
-        deadline = time.monotonic() + timeout
         while True:
-            # Done only once the shell exited AND both pipes hit EOF, like
+            # Done only once the child exited AND both pipes hit EOF, like
             # communicate(): background grandchildren may still hold a pipe.
             if proc.poll() is not None and not any(t.is_alive() for t in readers):
-                break
+                return True
             events.check_control()
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -228,7 +213,7 @@ def run(cmd: str, outfile: str = None, timeout: int = 180,
                 proc.wait()
                 _join(readers, _JOIN_S)
                 warn(f"  timed out after {timeout}s")
-                return ""
+                return False
             slice_s = min(_POLL_S, remaining)
             if proc.poll() is None:
                 try:
@@ -256,15 +241,87 @@ def run(cmd: str, outfile: str = None, timeout: int = 180,
         if not isinstance(e, Exception):
             raise
         warn(f"  failed: {e}")
-        return ""
+        return False
     finally:
         if registered:
             events.unregister_child(proc.pid)
 
+
+def run(cmd: Command, outfile: str = None, timeout: int = 180,
+        on_line: Callable[[str], None] | None = None, proxy=None,
+        capture: bool = True, stdin=None, redirect=None) -> str:
+    """Run a command, return stdout only; surface stderr on failure.
+
+    ``cmd`` is a shell string (run with ``shell=True``), an argv list
+    (``shell=False``: nothing is interpreted) or a list of argv lists, run like
+    ``a && b``: the next one starts only if the previous exited 0, their output
+    is concatenated and they share ``timeout``. Prefer argv lists; ``cmd.exe``
+    does not honour POSIX quoting.
+
+    ``stdin`` is passed to the child (``subprocess.DEVNULL`` for ``</dev/null``).
+    ``redirect`` is a path that receives stdout and stderr merged
+    (``> path 2>&1``); nothing is streamed or returned then.
+
+    Both pipes are drained line by line on reader threads (each line becomes
+    an `output` event; stdout lines also go to `on_line`).  The control file
+    is polled every 250 ms; RunCancelled / StageSkipped kill the tool's
+    process group and propagate.
+
+    ``capture`` (default ``True``) keeps today's behaviour: the full stdout is
+    accumulated and returned. Pass ``capture=False`` for a streaming caller that
+    consumes every line via ``on_line`` and does not need the aggregate (nuclei,
+    katana): stdout is then neither buffered in a list nor joined into a second
+    full copy, so a multi-hundred-MB/GB tool stream no longer balloons the
+    engine's RSS. ``run`` returns ``""`` in that mode. stderr is always captured
+    (it is small and needed for the failure message).
+
+    ``proxy`` (a ``runner.proxy.ProxyConfig``): the child gets every proxy env
+    var (defence in depth for env-reading tools; ``NO_PROXY`` cleared), and the
+    proxy's secrets are redacted from the logged command, output events and
+    the stderr warning. Without it the child env is left untouched.
+    """
+    extra = tuple(proxy.secrets) if proxy is not None else ()
+    env = {**os.environ, **proxy.env()} if proxy is not None else None
+    if paths.is_frozen():  # frozen: child tools must not inherit the bundle's library path
+        env = paths.child_env(env)
+    steps = _steps(cmd)
+    log(f"  $ {_redact(_display(steps, stdin, redirect), extra)}")
+
+    stage = events.current_stage() or ""
+    # out_raw is None when not capturing: stdout lines are still emitted and fed
+    # to on_line by _pump, but never retained (the balloon fix).
+    out_raw: list[str] | None = [] if capture else None
+    err_raw: list[str] = []
+    deadline = time.monotonic() + timeout
+    returncode = 0
+    for step in steps:
+        try:
+            proc = _spawn(step, env, stdin, redirect)
+        except Exception as e:  # noqa: BLE001
+            warn(f"  failed: {_redact(str(e), extra)}")
+            if isinstance(step, str):
+                return ""
+            returncode = 127  # what the shell reports for a command it can't start
+            break
+        tool = _tool_name(step)
+        readers = []
+        if redirect is None:
+            readers = [
+                threading.Thread(target=_pump, daemon=True,
+                                 args=(proc.stdout, out_raw, "stdout", stage, tool, on_line, extra)),
+                threading.Thread(target=_pump, daemon=True,
+                                 args=(proc.stderr, err_raw, "stderr", stage, tool, None, extra)),
+            ]
+        if not _supervise(proc, readers, deadline, timeout):
+            return ""
+        returncode = proc.returncode
+        if returncode != 0:
+            break
+
     stdout = "".join(out_raw) if out_raw is not None else ""
     stderr = "".join(err_raw)
-    if proc.returncode != 0 and stderr:
-        warn(f"  exit {proc.returncode}: {_redact(stderr.strip(), extra)[:200]}")
+    if returncode != 0 and stderr:
+        warn(f"  exit {returncode}: {_redact(stderr.strip(), extra)[:200]}")
     text = stdout
     if outfile:
         p = Path(outfile)

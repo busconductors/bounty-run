@@ -9,6 +9,8 @@ Stdlib unittest only:
 import io
 import json
 import os
+import shlex
+import subprocess
 import sys
 import tempfile
 import threading
@@ -195,6 +197,80 @@ class RunStreamingTest(unittest.TestCase):
         self.assertEqual(len(logs), 1)
         self.assertEqual(logs[0]["level"], "warn")
         self.assertEqual(logs[0]["msg"], "hi")
+
+
+class RunArgvTest(unittest.TestCase):
+    """Argv-list form: shell=False, with non-shell equivalents of && and redirects."""
+
+    def setUp(self):
+        events.reset()
+        self._td = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._td.name) / "with space"
+        self.tmp.mkdir()
+        self.log = io.StringIO()
+
+    def tearDown(self):
+        events.reset()
+        self._td.cleanup()
+
+    def _run(self, cmd, **kw):
+        with redirect_stdout(self.log):
+            return utils.run(cmd, **kw)
+
+    def test_argv_is_not_interpreted_by_a_shell(self):
+        out = self._run(["printf", "%s\n", "a b;$HOME && x </dev/null"])
+        self.assertEqual(out, "a b;$HOME && x </dev/null\n")
+
+    def test_argv_logs_the_shell_quoted_command(self):
+        self._run(["printf", "%s", "a b"])
+        self.assertIn("$ printf %s 'a b'", self.log.getvalue())
+
+    def test_stdin_devnull(self):
+        out = self._run(["cat"], stdin=subprocess.DEVNULL, timeout=5)
+        self.assertEqual(out, "")
+
+    def test_redirect_merges_both_streams_into_file(self):
+        dest = self.tmp / "raw.txt"
+        out = self._run(["sh", "-c", "echo o; echo e 1>&2"], redirect=dest)
+        self.assertEqual(out, "")
+        self.assertEqual(dest.read_text(), "o\ne\n")
+
+    def test_chain_concatenates_output(self):
+        out = self._run([["printf", "a\\n"], ["printf", "b\\n"]])
+        self.assertEqual(out, "a\nb\n")
+
+    def test_chain_stops_after_failure(self):
+        dest = self.tmp / "out.txt"
+        out = self._run([["sh", "-c", "echo a; exit 3"], ["printf", "b"]],
+                        outfile=str(dest))
+        self.assertEqual(out, "a\n")
+        self.assertEqual(dest.read_text(), "a\n")
+
+    def test_chain_shares_one_timeout(self):
+        dest = self.tmp / "out.txt"
+        start = time.monotonic()
+        out = self._run([["sleep", "0.7"], ["sleep", "30"]], timeout=1,
+                        outfile=str(dest))
+        self.assertEqual(out, "")
+        self.assertLess(time.monotonic() - start, 10)
+        self.assertFalse(dest.exists())
+
+    def test_missing_binary_behaves_like_shell_exit_127(self):
+        dest = self.tmp / "out.txt"
+        out = self._run(["no-such-tool-xyz"], outfile=str(dest))
+        self.assertEqual(out, "")
+        self.assertEqual(dest.read_text(), "")
+        self.assertIn("no-such-tool-xyz", self.log.getvalue())
+
+    def test_argv_timeout_kills_process_group(self):
+        pidfile = self.tmp / "child.pid"
+        script = f"sleep 30 & echo $! > {shlex.quote(str(pidfile))}; wait"
+        self.assertEqual(self._run(["sh", "-c", script], timeout=1), "")
+        child_pid = int(pidfile.read_text().strip())
+        deadline = time.monotonic() + 5
+        while _pid_alive(child_pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(_pid_alive(child_pid))
 
 
 if __name__ == "__main__":
