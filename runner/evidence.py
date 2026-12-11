@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shlex
+import sys
 import threading
 from collections.abc import Mapping
 from pathlib import Path
@@ -26,6 +27,7 @@ REDACT = {
 MASK = "<redacted>"
 # Replaces a command holding a secret value: editing it could change its target.
 WITHHELD_REPRO = "echo 'repro withheld: the command contained a secret header value'\nexit 1"
+REPRO_TEXT = "repro.txt"  # stands in for repro.sh on Windows
 
 _TEXT_CONTENT_HINTS = ("text/", "json", "xml", "javascript", "html", "csv", "x-www-form")
 
@@ -163,8 +165,14 @@ class EvidenceStore:
         return meta, body
 
     def _write_repro(self, directory: Path, curl: str) -> Path:
-        repro = directory / "repro.sh"
         command = WITHHELD_REPRO if self._holds_secret(curl) else curl
+        if sys.platform == "win32":  # WINDOWS-ONLY branch
+            # No script: the command is POSIX-quoted, and re-quoting attacker-chosen
+            # URLs for cmd.exe invites injection. Keep it as text for the report.
+            repro = directory / REPRO_TEXT
+            repro.write_text(command + "\n", encoding="utf-8")
+            return repro
+        repro = directory / "repro.sh"
         repro.write_text("#!/bin/sh\nset -eu\n" + command + "\n")
         os.chmod(repro, 0o700)
         return repro
@@ -308,11 +316,12 @@ def _read_text(path: Path, limit: int | None = None) -> str:
 
 
 def _repro_curl(path: Path) -> str | None:
-    """The command from a ``repro.sh`` (shebang and ``set -eu`` stripped).
+    """The command from a ``repro.sh`` (shebang and ``set -eu`` stripped), or
+    from the ``repro.txt`` written instead on Windows.
 
     None when the script is absent, empty, or the withheld-secret placeholder.
     """
-    text = _read_text(path)
+    text = _read_text(path) or _read_text(path.with_name(REPRO_TEXT))
     lines = [ln for ln in text.splitlines()
              if ln.strip() and not ln.startswith("#!") and ln.strip() != "set -eu"]
     command = "\n".join(lines).strip()

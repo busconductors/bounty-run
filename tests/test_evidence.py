@@ -202,3 +202,15 @@ class TestFindingEvidence:
         assert evidence.finding_evidence(tmp_path, store.index(), "nope") == []
         assert evidence.finding_evidence(tmp_path, {"zz": ["zz-9"]}, "zz") == [
             {"curl": None, "request": "", "response": ""}]
+
+
+def test_windows_stores_the_repro_as_text_not_a_script(tmp_path, monkeypatch):
+    monkeypatch.setattr(evidence.sys, "platform", "win32")
+    store = EvidenceStore(tmp_path)
+    f = {"template": "t", "host": "a.com", "url": "https://a.com/", "severity": "low"}
+    cmd = "curl 'https://a.com/?x=1&y=2'"
+    store.link(f, [], repro=cmd)
+    assert not list(tmp_path.glob("evidence/*/*/repro.sh"))
+    text = next(tmp_path.glob("evidence/*/*/repro.txt"))
+    assert text.read_text() == cmd + "\n"
+    assert evidence._repro_curl(text.with_name("repro.sh")) == cmd
