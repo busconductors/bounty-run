@@ -413,3 +413,17 @@ def test_ram_clamp_is_skipped_without_proc(monkeypatch):
     monkeypatch.setattr(stages.Path, "read_text", no_proc)
     assert stages._available_ram_mb() == 0
     assert stages._clamp_concurrency(500) == 500
+
+
+def test_ipv6_origin_filenames_have_no_colon_on_windows(tmp_path, monkeypatch):
+    monkeypatch.setattr(stages.sys, "platform", "win32")
+    ip = "2606:4700:4700::1111"
+    with mock.patch.object(utils, "have", return_value=True), \
+         mock.patch.object(utils, "run", return_value="") as run, \
+         mock.patch.object(utils, "log"), \
+         mock.patch.object(stages, "_resolve", side_effect=lambda h: "8.8.8.8"):
+        stages.vuln_scan("example.com", tmp_path, [{"host": "example.com", "status": 200}],
+                         origins=[{"ip": ip}])
+    names = sorted(p.name for p in tmp_path.glob("nuclei_origin_*"))
+    assert names == ["nuclei_origin_2606_4700_4700__1111.txt"]
+    assert str(tmp_path / "nuclei_origin_2606_4700_4700__1111.jsonl") in run.call_args.args[0]

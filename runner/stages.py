@@ -2,6 +2,7 @@
 import ipaddress
 import json
 import socket
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -702,9 +703,11 @@ def vuln_scan(target: str, outdir: Path, live_rows: list[dict], severity: str = 
         if not ip or ip in done or not _is_global(ip):
             continue
         done.add(ip)
-        origin_targets = outdir / f"nuclei_origin_{ip}.txt"
+        # Windows file names cannot hold the colons of an IPv6 address.
+        safe_ip = ip.replace(":", "_") if sys.platform == "win32" else ip
+        origin_targets = outdir / f"nuclei_origin_{safe_ip}.txt"
         origin_targets.write_text(f"https://{ip}\nhttp://{ip}\n")
-        origin_jsonl = outdir / f"nuclei_origin_{ip}.jsonl"
+        origin_jsonl = outdir / f"nuclei_origin_{safe_ip}.jsonl"
         utils.log(f"  scanning origin {ip} as {target} (SNI+Host) — behind Cloudflare")
         utils.run(
             ["nuclei", "-l", str(origin_targets), "-severity", severity,
