@@ -215,3 +215,23 @@ def test_evidence_link_called(tmp_path, monkeypatch):
     fp = evidence.finding_fp(out[0])
     meta = json.loads((tmp_path / "evidence" / fp / "1" / "meta.json").read_text())
     assert idx[fp] and meta["artifacts"] == ["screenshots/h0.example.com_443.png"]
+
+
+def test_windows_finds_chrome_or_edge_off_path(tmp_path, monkeypatch):
+    edge = tmp_path / "Microsoft" / "Edge" / "Application" / "msedge.exe"
+    edge.parent.mkdir(parents=True)
+    edge.write_text("")
+    monkeypatch.setattr(ss.shutil, "which", lambda name: None)
+    for var in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+        monkeypatch.setenv(var, str(tmp_path))
+    monkeypatch.setattr(ss.sys, "platform", "linux")
+    assert ss._find_chromium() is None
+    monkeypatch.setattr(ss.sys, "platform", "win32")
+    assert ss._find_chromium() == str(edge)
+
+
+def test_chromium_argv_on_windows_does_not_need_geteuid(tmp_path, monkeypatch):
+    monkeypatch.setattr(ss.sys, "platform", "win32")
+    monkeypatch.delattr(ss.os, "geteuid")
+    argv = ss._chromium_argv("chrome.exe", "https://a.com/", tmp_path / "a.png", None, False)
+    assert "--no-sandbox" not in argv
