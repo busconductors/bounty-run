@@ -3,6 +3,17 @@
 All notable changes to Bounty Runner are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.9.2] - 2026-12-12
+
+### Changed
+
+- Raise the Python floor to 3.11 (3.10 is EOL).
+- Bump ruff and pytest.
+
+### Added
+
+- Windows documentation plus a native Windows CI test job and Windows release build.
+
 ## [1.9.1] - 2026-12-11
 
 ### Fixed
