@@ -1,3 +1,8 @@
+# Changelog
+
+All notable changes to Bounty Runner are documented in this file. The format
+follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
 ## [1.9.1] - 2026-12-11
 
 ### Fixed
@@ -15,11 +20,6 @@
 ### Added
 
 - Windows compile support: engine spawn/kill split by OS, process-tree control, Windows process start-time and liveness.
-
-# Changelog
-
-All notable changes to Bounty Runner are documented in this file. The format
-follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [1.8.0] - 2026-12-10
 

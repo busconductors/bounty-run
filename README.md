@@ -62,6 +62,42 @@ silently marked done.
 
 </details>
 
+## 🪟 Windows (experimental)
+
+The engine runs natively on Windows 10/11 x64 (since 1.9.0); no WSL2 is needed.
+Windows support is new and unsigned, so expect rough edges.
+
+**Requirements:** Python 3.10+ (CI exercises 3.14) for running from source, and
+Go to build the TUI and to install the Go-based tools (`winget install --exact
+--id GoLang.Go`; the TUI module pins its own toolchain, which Go fetches
+itself).
+
+```powershell
+git clone https://github.com/busconductors/bounty-run.git
+cd bounty-run
+python -m pip install -r requirements.txt
+cd tui; go build -o ..\bin\bounty-tui.exe .\cmd\bounty-tui; cd ..
+python bounty_run.py            # the engine CLI
+.\bin\bounty-tui.exe           # the interactive TUI
+```
+
+- **Tools.** `python bounty_run.py setup` (or `s` in the TUI) checks the same
+  external tools as on Linux and installs the Go-based ones (subfinder, nuclei,
+  katana, ffuf, ...) with `go install`; pipx-based tools need `pipx`. Its
+  apt installs are for Debian/Ubuntu and do not apply on Windows: install those
+  tools (nmap, curl, sqlmap, ...) yourself and put them on `PATH`.
+- **PATH.** `go install` puts binaries in `%USERPROFILE%\go\bin`. The engine
+  finds `.exe` binaries there even when it is off `PATH`, but flags them as
+  "installed, needs PATH": add that directory to your user `PATH`
+  (Settings > Edit environment variables for your account) and open a new
+  terminal.
+- **Wordlist.** There is no system wordlist; the `content` stage looks for
+  `%LOCALAPPDATA%\bounty-run\wordlists\common.txt`, or pass `--wordlist`.
+- **Screenshots.** Chrome or Edge is detected in its standard install location.
+- **Releases.** Tagged releases are intended to publish a
+  `bounty-run-engine-<version>-windows-amd64.zip` containing the engine and
+  `bounty-tui.exe`, unsigned (Windows SmartScreen will warn).
+
 ## ⚠️ Authorized use only
 
 > **Only run Bounty Runner against targets you own or have explicit, written
