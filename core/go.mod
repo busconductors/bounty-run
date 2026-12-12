@@ -2,7 +2,7 @@ module github.com/busconductors/bounty-run/core
 
 go 1.27.3
 
-require github.com/charmbracelet/x/ansi v0.11.9
+require github.com/charmbracelet/x/ansi v0.12.0
 
 require (
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
