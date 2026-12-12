@@ -9,7 +9,7 @@ results, and tracks the findings.
 [![CI](https://github.com/busconductors/bounty-run/actions/workflows/ci.yml/badge.svg)](https://github.com/busconductors/bounty-run/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/busconductors/bounty-run?sort=semver)](https://github.com/busconductors/bounty-run/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](#)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](#)
 
 ![Bounty Runner TUI](docs/tui.png)
 
@@ -57,7 +57,7 @@ Readiness screen shows each tool's status and installs the missing ones with a
 password once.** A tool that installs but lands off your `PATH` is flagged, not
 silently marked done.
 
-**Requirements:** Python 3.10+ and (to build the TUI) Go 1.21+ with the default
+**Requirements:** Python 3.11+ and (to build the TUI) Go 1.21+ with the default
 `GOTOOLCHAIN=auto`, which fetches the pinned toolchain on its own.
 
 </details>
@@ -67,7 +67,7 @@ silently marked done.
 The engine runs natively on Windows 10/11 x64 (since 1.9.0); no WSL2 is needed.
 Windows support is new and unsigned, so expect rough edges.
 
-**Requirements:** Python 3.10+ (CI exercises 3.14) for running from source, and
+**Requirements:** Python 3.11+ (CI exercises 3.14) for running from source, and
 Go to build the TUI and to install the Go-based tools (`winget install --exact
 --id GoLang.Go`; the TUI module pins its own toolchain, which Go fetches
 itself).

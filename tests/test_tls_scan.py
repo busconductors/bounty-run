@@ -7,7 +7,7 @@ oracle, hostname mismatch, untrusted chain, leaf expiring 2026-11-20).
 import json
 import shutil
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
@@ -16,7 +16,7 @@ from runner import proxy as proxymod
 from runner import tls_scan
 
 FIXTURE = Path(__file__).parent / "fixtures" / "phase12" / "sslyze.json"
-NOW = datetime(2026, 11, 8, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 8, tzinfo=UTC)
 
 
 def _doc() -> dict:
@@ -42,14 +42,14 @@ class TestFindingsFromSslyze(unittest.TestCase):
             self.assertEqual(f["host"], "example.com")
 
     def test_expired_beats_expiring(self):
-        later = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        later = datetime(2026, 12, 1, tzinfo=UTC)
         templates = {f["template"] for f in
                      tls_scan._findings_from_sslyze(_doc(), "example.com", later)}
         self.assertIn("tls:cert-expired", templates)
         self.assertNotIn("tls:cert-expiring-soon", templates)
 
     def test_far_expiry_no_cert_date_finding(self):
-        early = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        early = datetime(2026, 1, 1, tzinfo=UTC)
         templates = {f["template"] for f in
                      tls_scan._findings_from_sslyze(_doc(), "example.com", early)}
         self.assertNotIn("tls:cert-expired", templates)

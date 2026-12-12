@@ -15,7 +15,7 @@ instead of opening a public issue.
 
 ## Development setup
 
-Requirements: Python 3.10+, and Go (version in `tui/go.mod`) to build the TUI.
+Requirements: Python 3.11+, and Go (version in `tui/go.mod`) to build the TUI.
 
 ```
 git clone https://github.com/busconductors/bounty-run.git

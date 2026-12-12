@@ -36,7 +36,7 @@ older sslyze still emits that key, it is honoured.
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from runner import events, utils
@@ -95,7 +95,7 @@ def _parse_dt(value) -> datetime | None:
         dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return None
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
 def _subject_cn(cert: dict) -> str:
@@ -286,7 +286,7 @@ def tls_scan(target: str, outdir: Path, hosts: list[str], max_hosts: int = 20,
     outdir = Path(outdir)
     jsondir = outdir / "sslyze"
     jsondir.mkdir(parents=True, exist_ok=True)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     stage = events.current_stage() or "tls"
     total = len(targets)

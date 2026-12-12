@@ -1,11 +1,15 @@
 # Keep in step with the oldest Python in the CI matrix: this stops pyupgrade
 # rules from rewriting code to syntax or stdlib names that version lacks.
-target-version = "py310"
+target-version = "py311"
 line-length = 120
 extend-exclude = ["runner/vendor"]
 
 [lint]
 select = ["E", "F", "W", "I", "UP"]
+# UP042 rewrites `(str, Enum)` to `StrEnum`, which changes str()/format() output
+# of Severity and Cap members. That is a behaviour change, not a lint fix: do it
+# deliberately in its own commit with tests, not via the py311 target bump.
+ignore = ["UP042"]
 
 [lint.per-file-ignores]
 # These modules hold long human-readable finding/report narrative strings;
