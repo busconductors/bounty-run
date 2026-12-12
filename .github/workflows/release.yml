@@ -108,7 +108,12 @@ jobs:
       - name: Build the engine (PyInstaller onedir)
         run: |
           python -m PyInstaller --noconfirm --clean --distpath dist --workpath build/pyinstaller packaging/bounty-run.spec
-          python packaging/smoke_sidecar.py dist/bounty-run
+      # smoke_sidecar.py is POSIX-only (sh shims, extensionless exe); check
+      # the frozen Windows engine starts and answers introspect with JSON.
+      - name: Smoke the Windows engine
+        run: |
+          dist/bounty-run/bounty-run.exe introspect stages | python -c "import json, sys; json.load(sys.stdin)"
+          dist/bounty-run/bounty-run.exe introspect doctor | python -c "import json, sys; json.load(sys.stdin)"
       - name: Build the TUI
         run: |
           cp assets/startup_banner.txt tui/internal/ui/assets/startup_banner.txt
