@@ -30,6 +30,7 @@ docs/superpowers/
 # Local tool state
 .claude/
 .superpowers/
+.gstack/
 
 # Credentials and secrets
 .env
