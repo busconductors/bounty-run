@@ -103,8 +103,58 @@ def test_flavor2_skipped_under_proxy_and_without_dig(tmp_path, monkeypatch):
     calls = []
     _setup(monkeypatch, dig=lambda c, **k: calls.append(c) or "")
     assert ts.takeover_scan("example.com", tmp_path, proxy="http://p:1") == []
-    assert not calls
-    _setup(monkeypatch, have=False)
+    assert calls == []
+    _setup(monkeypatch, dig=lambda c, **k: calls.append(c) or "", have=False)
+    assert ts.takeover_scan("example.com", tmp_path) == []
+    assert calls == []
+
+
+def test_flavor2_works_without_stubbing_host_ok(tmp_path, monkeypatch):
+    """Dangling hosts have no IP; real _host_ok would reject them."""
+    _write(tmp_path, "subs_dangling.jsonl",
+           [{"host": "app.example.com", "cname": ["myapp.eu-west-1.elasticbeanstalk.com"]}])
+    _setup(monkeypatch, dig=_dig("NXDOMAIN"))
+    monkeypatch.undo()  # drop all stubs, then re-stub only DNS/utils
+    monkeypatch.setattr(ts.utils, "have", lambda t: True)
+    monkeypatch.setattr(ts.utils, "run", _dig("NXDOMAIN"))
+    monkeypatch.setattr("runner.stages._resolve", lambda h: "")
+    out = ts.takeover_scan("example.com", tmp_path)
+    assert len(out) == 1 and out[0]["template"] == "takeover:elasticbeanstalk"
+
+
+def test_flavor2_out_of_scope_host_no_finding(tmp_path, monkeypatch):
+    _write(tmp_path, "subs_dangling.jsonl",
+           [{"host": "app.other.org", "cname": ["myapp.eu-west-1.elasticbeanstalk.com"]}])
+    _setup(monkeypatch, dig=_dig("NXDOMAIN"))
+    assert ts.takeover_scan("example.com", tmp_path) == []
+
+
+def test_flavor2_control_unverifiable_fails_closed(tmp_path, monkeypatch):
+    _write(tmp_path, "subs_dangling.jsonl",
+           [{"host": "app.example.com", "cname": ["myapp.eu-west-1.elasticbeanstalk.com"]}])
+
+    def run(cmd, **k):
+        if cmd[-2].endswith("elasticbeanstalk.com"):
+            return ";; status: NXDOMAIN\n"
+        return ""  # control timed out
+    _setup(monkeypatch, dig=run)
+    assert ts.takeover_scan("example.com", tmp_path) == []
+
+
+def test_flavor2_servfail_dangler_no_finding(tmp_path, monkeypatch):
+    _write(tmp_path, "subs_dangling.jsonl",
+           [{"host": "app.example.com", "cname": ["myapp.eu-west-1.elasticbeanstalk.com"]}])
+    _setup(monkeypatch, dig=_dig("SERVFAIL"))
+    assert ts.takeover_scan("example.com", tmp_path) == []
+
+
+def test_flavor1_cross_provider_body_no_finding(tmp_path, monkeypatch):
+    _write(tmp_path, "subs_resolved.jsonl",
+           [{"host": "pages.example.com", "cname": ["org.github.io"]}])
+
+    def fetch(url, proxy=None):
+        return (404, "text/xml", S3_BODY) if "pages.example.com" in url else None
+    _setup(monkeypatch, fetch=fetch)
     assert ts.takeover_scan("example.com", tmp_path) == []
 
 

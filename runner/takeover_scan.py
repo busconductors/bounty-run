@@ -21,6 +21,7 @@ from pathlib import Path
 
 from . import events, evidence, ipintel, utils
 from .exposure_scan import _fetch, _host_ok, _text
+from .stages import _in_domain
 
 _STATUS_RE = re.compile(r"status:\s*([A-Z]+)")
 _CLAIM = tuple((re.compile(p), svc, key, nx) for p, svc, key, nx in ipintel.CLAIMABLE_PROVIDERS)
@@ -106,7 +107,7 @@ def _status(txt: str) -> str:
     return m.group(1) if m else ""
 
 
-def _flavor2(outdir: Path, proxy, out: list[dict], seen: set):
+def _flavor2(outdir: Path, proxy, out: list[dict], seen: set, target: str):
     recs = list(_records(outdir / "subs_dangling.jsonl"))
     if not recs:
         return
@@ -119,12 +120,15 @@ def _flavor2(outdir: Path, proxy, out: list[dict], seen: set):
     for rec in recs:
         host = rec["host"].lower().rstrip(".")
         hit = _provider_for(_cnames(rec), need_nx=True)
-        if not hit or host in seen or not _host_ok(host):
+        # Scope-gate only: a dangling host has no IP, so _host_ok would reject it.
+        if not hit or host in seen or not _in_domain(host, target):
             continue
         cname, svc, _key = hit
         if _status(_dig(cname, "A")) != "NXDOMAIN":
             continue  # target registered (or lookup failed): not claimable
         ctl = _dig(_sibling(host), "CNAME")
+        if _status(ctl) not in ("NXDOMAIN", "NOERROR"):
+            continue  # control unverifiable (timeout/SERVFAIL/REFUSED): fail closed
         if _provider_for([ln.split()[-1].lower().rstrip(".") for ln in ctl.splitlines()
                           if " CNAME " in ln]):
             continue  # wildcard CNAME: siblings dangle identically
@@ -141,7 +145,10 @@ def takeover_scan(target: str, outdir: Path, proxy=None) -> list[dict]:
     seen: set = set()
     for fn in (_flavor1, _flavor2):
         try:
-            fn(outdir, proxy, out, seen)
+            if fn is _flavor2:
+                fn(outdir, proxy, out, seen, target)
+            else:
+                fn(outdir, proxy, out, seen)
         except (events.RunCancelled, events.StageSkipped):
             raise
         except Exception as e:  # noqa: BLE001 - dead source never raises
