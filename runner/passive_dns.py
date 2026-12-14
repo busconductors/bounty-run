@@ -20,7 +20,7 @@ from pathlib import Path
 from . import proxy as proxymod
 from . import utils
 
-_CURL = ["curl", "-sS", "--connect-timeout", "10", "--max-time", "30"]
+_CURL = ["curl", "-sS", "-g", "--connect-timeout", "10", "--max-time", "30"]
 _DD_URL = "https://dnsdumpster.com/"
 _DD_IP = re.compile(r'<td class="col-md-3">\s*(\d{1,3}(?:\.\d{1,3}){3})')
 
@@ -44,6 +44,8 @@ def _fetch(url: str, proxy, header: str | None = None, text: bool = False):
     ``header`` ("Name: value", may carry a key) goes through a private curl
     config file so it never reaches argv, the command log or events.
     """
+    if header and re.search(r"[\x00-\x1f\x7f]", header):
+        raise ValueError("control character in header")  # no curl-config injection
     cfg = None
     args = [*_CURL, *_proxy_args(proxy)]
     try:
@@ -127,12 +129,15 @@ def passive_dns_candidates(target: str, outdir: Path, proxy=None,
     Never raises; ``{}`` when every provider fails or yields nothing. Keyed
     providers are skipped unless ``keys`` holds their key.
     """
+    # outdir is unused here; kept for generator-interface parity.
     tgt = target.strip().lower()
     keys = keys or {}
     out: dict[str, list[str]] = {}
     try:
         for name, fn, key_name in _PROVIDERS:
             key = keys.get(key_name) if key_name else None
+            if key and re.search(r"[\x00-\x1f\x7f]", key):
+                key = None  # malformed key: treat as absent
             if key_name and not key:
                 utils.log(f"  pdns/{name}: skipped, no key")
                 continue

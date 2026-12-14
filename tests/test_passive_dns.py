@@ -1,4 +1,5 @@
 """Unit tests for runner.passive_dns. Hermetic: the HTTP boundary is mocked."""
+import os
 import sys
 import tempfile
 import unittest
@@ -81,6 +82,56 @@ class PassiveDnsTests(unittest.TestCase):
     def test_total_failure_returns_empty(self):
         out, _ = self.run_it({"mnemonic": RuntimeError("x")}, keys=None)
         self.assertEqual(out, {})
+
+
+class FetchKeySafetyTests(unittest.TestCase):
+    """Real _fetch up to the utils.run boundary: key must stay out of argv."""
+
+    def _drive(self, fail):
+        cap = {}
+
+        def fake_run(argv, **kw):
+            cap["argv"] = list(argv)
+            path = argv[argv.index("-K") + 1]
+            cap["path"] = path
+            cap["mode"] = os.stat(path).st_mode & 0o777
+            cap["content"] = Path(path).read_text()
+            if fail:
+                raise RuntimeError("curl failed")
+            return "{}"
+
+        with mock.patch.object(passive_dns.utils, "run", fake_run):
+            if fail:
+                with self.assertRaises(RuntimeError):
+                    passive_dns._fetch("https://x.test/a", None, header=f"x-apikey: {KEY}")
+            else:
+                passive_dns._fetch("https://x.test/a", None, header=f"x-apikey: {KEY}")
+        self.assertFalse(any(KEY in a for a in cap["argv"]))
+        self.assertIn("-g", cap["argv"])
+        self.assertEqual(cap["mode"], 0o600)
+        self.assertIn(f"x-apikey: {KEY}", cap["content"])
+        self.assertFalse(os.path.exists(cap["path"]))
+
+    def test_success_path(self):
+        self._drive(fail=False)
+
+    def test_exception_path_still_deletes_file(self):
+        self._drive(fail=True)
+
+    def test_control_char_header_rejected(self):
+        with mock.patch.object(passive_dns.utils, "run") as r:
+            with self.assertRaises(ValueError):
+                passive_dns._fetch("https://x.test/a", None, header="k: a\nheader = b")
+            r.assert_not_called()
+
+    def test_control_char_key_treated_as_absent(self):
+        f, seen = fake({"virustotal": VT})
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(passive_dns, "_fetch", f), \
+                mock.patch.object(passive_dns, "_dnsdumpster_html", lambda t, p: ""):
+            passive_dns.passive_dns_candidates("example.com", Path(d), None,
+                                               {"virustotal": "a\nb"})
+        self.assertFalse(any("virustotal" in u for u, _ in seen))
 
 
 if __name__ == "__main__":
