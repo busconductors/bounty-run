@@ -59,6 +59,7 @@ class TestLabels:
             "san": "Certificate SAN leads",
             "shots": "Screenshots",
             "svc": "Service exposure",
+            "exposure": "Exposed source/secrets",
         }
         assert {c.key: c.label for c in categories.CATEGORIES} == expected
 

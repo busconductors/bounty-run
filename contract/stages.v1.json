@@ -173,5 +173,12 @@
     "tier": "intrusive",
     "opt_in": true,
     "parent": null
+  },
+  {
+    "id": "exposure",
+    "num": 24,
+    "tier": "active",
+    "opt_in": false,
+    "parent": null
   }
 ]

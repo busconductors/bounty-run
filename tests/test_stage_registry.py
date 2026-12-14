@@ -6,7 +6,7 @@ from runner import stage_registry as sr
 # The exact literal that lived in cli.py before the registry.
 LEGACY_STAGE_IDS = ["subs", "panel", "live", "cf", "origin", "nmap", "waf", "dork", "tls",
                     "nikto", "vuln", "content", "api", "param", "secret", "metis",
-                    "headers", "cors", "tech", "headi", "noauth", "shots", "svcenum"]
+                    "headers", "cors", "tech", "headi", "noauth", "shots", "svcenum", "exposure"]
 LEGACY_OPT_IN = {"nmap", "tls", "nikto", "metis", "headi", "noauth", "shots", "svcenum"}
 
 
@@ -28,7 +28,7 @@ class TestParity:
         assert sr.STAGE_IDS == LEGACY_STAGE_IDS
 
     def test_total_stages(self):
-        assert sr.TOTAL_STAGES == 23
+        assert sr.TOTAL_STAGES == 24
 
     def test_opt_in_set_identical(self):
         assert sr.OPT_IN_STAGES == LEGACY_OPT_IN
@@ -50,7 +50,7 @@ class TestParity:
         spec = sr.SPEC["shots"]
         assert (spec.num, spec.title, spec.tier) == (22, "WEB SCREENSHOTS", sr.Tier.ACTIVE)
         assert spec.opt_in_flag == "shots" and spec.parent is None
-        assert sr.STAGE_IDS[-2] == "shots" and sr.STAGE_IDS.index("shots") > sr.STAGE_IDS.index("tech")
+        assert sr.STAGE_IDS.index("shots") > sr.STAGE_IDS.index("tech")
         assert sr.stage_allowed(spec, _args(), set()) == (False, None)
         assert sr.stage_allowed(spec, _args(shots=True), set())[0] is True
 
@@ -58,9 +58,17 @@ class TestParity:
         spec = sr.SPEC["svcenum"]
         assert (spec.num, spec.title, spec.tier) == (23, "SERVICE ENUMERATION", sr.Tier.INTRUSIVE)
         assert spec.opt_in_flag == "svcenum" and spec.parent is None
-        assert sr.STAGE_IDS[-1] == "svcenum" and sr.STAGE_IDS[-2] == "shots"
+        assert sr.STAGE_IDS.index("svcenum") == sr.STAGE_IDS.index("shots") + 1
         assert sr.stage_allowed(spec, _args(), set()) == (False, None)
         assert sr.stage_allowed(spec, _args(svcenum=True), set())[0] is True
+
+    def test_exposure_is_appended_active_stage_24_not_opt_in(self):
+        spec = sr.SPEC["exposure"]
+        assert (spec.num, spec.title, spec.tier) == (24, "EXPOSED SOURCE / SECRETS", sr.Tier.ACTIVE)
+        assert spec.opt_in_flag is None and spec.parent is None
+        assert sr.STAGE_IDS[-1] == "exposure" and sr.STAGE_IDS[-2] == "svcenum"
+        assert sr.stage_allowed(spec, _args(), set())[0] is True
+        assert sr.stage_allowed(spec, _args(), {"exposure"}) == (False, "skipped")
 
     def test_planned_default(self):
         args, skip = _args(), set()

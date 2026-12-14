@@ -34,7 +34,7 @@ class TestPlanned:
         args = _parse()
         assert sr.planned(args, set()) == [
             "subs", "panel", "live", "cf", "origin", "waf", "dork",
-            "vuln", "content", "api", "param", "secret", "headers", "cors", "tech",
+            "vuln", "content", "api", "param", "secret", "headers", "cors", "tech", "exposure",
         ]
 
 

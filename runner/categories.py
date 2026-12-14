@@ -51,6 +51,7 @@ CATEGORIES: tuple[Category, ...] = (
     Category("san", "Certificate SAN leads", "san-lead:", recon=True),
     Category("shots", "Screenshots", "screenshot:", recon=True),
     Category("svc", "Service exposure", "svc:"),
+    Category("exposure", "Exposed source/secrets", "exposure:"),
 )
 
 # Fallback bucket. Not in CATEGORIES; counted per lowercased severity as

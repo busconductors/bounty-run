@@ -3,6 +3,12 @@
 All notable changes to Bounty Runner are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **`exposure` stage (#24)** — validated detection of exposed `.git`, `.env`, source maps and backup files on live hosts, with optional `git-dumper` reconstruction and secret scanning; on by default in Standard and Deep.
+
 ## [1.9.2] - 2026-12-12
 
 ### Changed
