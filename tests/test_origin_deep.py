@@ -307,5 +307,61 @@ class CertshCandidatesTests(unittest.TestCase):
         self.assertEqual(m["5.6.7.8"], ["c"])
 
 
+    # --- DNS-record leak generator --------------------------------------
+
+    ZONE = {
+        ("MX", "example.com"): "10 mx1.mailhost.net.\n0 .",
+        ("A", "mx1.mailhost.net"): "8.8.4.4",
+        ("TXT", "example.com"): '"v=spf1 ip4:45.33.32.7 include:_spf.vendor.com ~all"',
+        ("TXT", "_spf.vendor.com"): '"v=spf1 ip4:93.184.216.0/30 include:example.com -all"',
+        ("A", "dev.example.com"): "5.6.7.8",
+    }
+
+    def _zone_run(self, zone):
+        calls = []
+
+        def run(cmd, outfile=None, timeout=180, **kw):
+            calls.append(cmd)
+            assert isinstance(cmd, list) and cmd[0] == "dig"
+            return zone.get((cmd[-2], cmd[-1]), "")
+        return run, calls
+
+    def test_dns_leak_mx_spf_label_hints(self):
+        run, calls = self._zone_run(self.ZONE)
+        with mock.patch.object(utils, "have", return_value=True), \
+             mock.patch.object(utils, "run", side_effect=run):
+            got = origin_deep.dns_record_leak_candidates("example.com", self.outdir)
+        self.assertEqual(got["8.8.4.4"], ["mx:mx1.mailhost.net"])
+        self.assertEqual(got["45.33.32.7"], ["spf:ip4:45.33.32.7"])
+        self.assertEqual(got["93.184.216.1"], ["spf:ip4:93.184.216.0/30"])
+        self.assertEqual(got["5.6.7.8"], ["label:dev"])
+
+    def test_dns_leak_spf_include_depth_bounded(self):
+        zone = {("TXT", f"d{i}.example.com"):
+                f'"v=spf1 ip4:45.33.32.{i + 1} include:d{i + 1}.example.com"' for i in range(20)}
+        zone[("TXT", "example.com")] = '"v=spf1 include:d0.example.com"'
+        run, calls = self._zone_run(zone)
+        with mock.patch.object(utils, "have", return_value=True), \
+             mock.patch.object(utils, "run", side_effect=run):
+            got = origin_deep.dns_record_leak_candidates("example.com", self.outdir)
+        self.assertIn("45.33.32.1", got)
+        self.assertNotIn("45.33.32.10", got)
+        txt = [c for c in calls if c[-2] == "TXT"]
+        self.assertLessEqual(len(txt), origin_deep._SPF_MAX_DEPTH + 2)
+
+    def test_dns_leak_no_dig_or_error_returns_empty(self):
+        with mock.patch.object(utils, "have", return_value=False):
+            self.assertEqual(origin_deep.dns_record_leak_candidates("example.com", self.outdir), {})
+        with mock.patch.object(utils, "have", return_value=True), \
+             mock.patch.object(utils, "run", side_effect=RuntimeError("boom")):
+            self.assertEqual(origin_deep.dns_record_leak_candidates("example.com", self.outdir), {})
+
+    def test_dns_leak_drops_private_ips(self):
+        run, _ = self._zone_run({("A", "dev.example.com"): "10.0.0.5"})
+        with mock.patch.object(utils, "have", return_value=True), \
+             mock.patch.object(utils, "run", side_effect=run):
+            self.assertEqual(origin_deep.dns_record_leak_candidates("example.com", self.outdir), {})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

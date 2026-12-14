@@ -17,6 +17,7 @@ Run these by hand when CT logs alone do not surface the origin.
 """
 import ipaddress
 import json
+import re
 import time
 from pathlib import Path
 
@@ -170,6 +171,108 @@ def certsh_candidates(target: str, outdir: Path, proxy=None) -> dict[str, list[s
         return candidates
     except Exception as e:  # noqa: BLE001 - never raise on a dead source
         utils.warn(f"  CT candidate discovery failed: {e}")
+        return {}
+
+
+_LEAK_LABELS = ("mail", "ftp", "cpanel", "direct", "origin", "dev", "staging",
+                "old", "www2", "webmail", "smtp", "vpn")
+_SPF_MAX_DEPTH = 3       # include: chain depth below the root record
+_SPF_MAX_LOOKUPS = 10    # RFC 7208 DNS-lookup ceiling; also bounds include fan-out
+_SPF_MAX_CIDR_ADDRS = 16  # wider ip4: ranges are shared netblocks, not one origin
+_IPV4_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
+
+
+def _dig(rtype: str, name: str) -> list[str]:
+    """``dig +short`` lines for ``name``. Argv list; [] when dig is absent/dead.
+
+    dig speaks raw DNS and cannot use the HTTP proxy (same as ipintel/stages),
+    so ``proxy`` is deliberately not applied here.
+    """
+    if not utils.have("dig"):
+        return []
+    out = utils.run(["dig", "+short", "+time=3", "+tries=1", rtype, name], timeout=15)
+    return [ln.strip() for ln in (out or "").splitlines() if ln.strip()]
+
+
+def _dig_a(host: str) -> list[str]:
+    return [ln for ln in _dig("A", host) if _IPV4_RE.match(ln)]
+
+
+def _txt_records(name: str) -> list[str]:
+    recs = []
+    for line in _dig("TXT", name):
+        parts = re.findall(r'"((?:[^"\\]|\\.)*)"', line)
+        if parts:
+            recs.append("".join(parts))
+    return recs
+
+
+def _spf_ips(domain: str, depth: int = 0, seen=None, budget=None) -> list[tuple[str, str]]:
+    """``[(ip, "spf:<mechanism>")]`` from ``domain``'s SPF, following include:
+    up to ``_SPF_MAX_DEPTH`` levels and ``_SPF_MAX_LOOKUPS`` lookups, no loops."""
+    seen = set() if seen is None else seen
+    budget = [_SPF_MAX_LOOKUPS] if budget is None else budget
+    if depth > _SPF_MAX_DEPTH or domain in seen or budget[0] <= 0:
+        return []
+    seen.add(domain)
+    budget[0] -= 1
+    found: list[tuple[str, str]] = []
+    for rec in _txt_records(domain):
+        if not rec.lower().startswith("v=spf1"):
+            continue
+        for tok in rec.split()[1:]:
+            tok = tok.lstrip("+")
+            low = tok.lower()
+            if low.startswith("ip4:"):
+                try:
+                    net = ipaddress.ip_network(tok[4:], strict=False)
+                except ValueError:
+                    continue
+                if net.version != 4:
+                    continue
+                if net.num_addresses > _SPF_MAX_CIDR_ADDRS:
+                    utils.log(f"  skip {tok}: range too wide for a single origin")
+                    continue
+                hosts = list(net.hosts()) or [net.network_address]
+                found.extend((str(h), f"spf:{tok}") for h in hosts)
+            elif low.startswith("include:"):
+                found.extend(_spf_ips(tok[8:].rstrip(".").lower(), depth + 1, seen, budget))
+    return found
+
+
+def dns_record_leak_candidates(target: str, outdir: Path, proxy=None) -> dict[str, list[str]]:
+    """Origin candidates from DNS records that usually bypass the CDN.
+
+    MX host A records (``mx:<host>``), SPF ``ip4:`` / bounded ``include:`` chain
+    IPs (``spf:<mechanism>``) and direct-connect labels (``label:<name>``).
+    Returns ``{ip: [hint]}``; ``{}`` (never an exception) when dig is missing or
+    every lookup fails. ``proxy`` is unused: dig cannot tunnel via HTTP proxy.
+    """
+    tgt = target.strip().lower()
+    try:
+        if not utils.have("dig"):
+            utils.warn("  dig not found — skipping DNS-record leak candidates")
+            return {}
+        cands: dict[str, list[str]] = {}
+
+        def add(ip: str, hint: str) -> None:
+            if _is_global(ip):
+                have = cands.setdefault(ip, [])
+                if hint not in have:
+                    have.append(hint)
+
+        for host in stages._mx_hosts(tgt):
+            for ip in _dig_a(host):
+                add(ip, f"mx:{host}")
+        for ip, hint in _spf_ips(tgt):
+            add(ip, hint)
+        for label in _LEAK_LABELS:
+            for ip in _dig_a(f"{label}.{tgt}"):
+                add(ip, f"label:{label}")
+        utils.log(f"  {len(cands)} DNS-record leak candidate IP(s)")
+        return cands
+    except Exception as e:  # noqa: BLE001 - never raise on a dead source
+        utils.warn(f"  DNS-record leak discovery failed: {e}")
         return {}
 
 
