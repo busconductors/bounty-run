@@ -223,16 +223,87 @@ def test_git_reconstructed_secret_is_critical(tmp_path, monkeypatch):
     assert any(f["template"] == "secret-exposure" for f in fs)
 
 
-def test_reconstructed_scan_is_bounded(tmp_path, monkeypatch):
+def _spy(monkeypatch):
+    seen = []
+    monkeypatch.setattr(exposure_scan, "scan_text",
+                        lambda t, s: seen.append(t) or [])
+    return seen
+
+
+def test_reconstructed_scan_file_count_bounded(tmp_path, monkeypatch):
     (tmp_path / "t").mkdir()
     for i in range(exposure_scan.MAX_TREE_FILES + 5):
         (tmp_path / "t" / f"f{i}.txt").write_text("x")
-    (tmp_path / "t" / "zz_big.txt").write_text("y" * (exposure_scan.MAX_FILE_BYTES * 2))
-    seen = []
-    monkeypatch.setattr(exposure_scan, "scan_text", lambda t, s: seen.append(len(t)) or [])
+    seen = _spy(monkeypatch)
     exposure_scan._scan_tree(tmp_path / "t", "http://x/.git/")
-    assert 0 < len(seen) <= exposure_scan.MAX_TREE_FILES
-    assert all(n <= exposure_scan.MAX_FILE_BYTES for n in seen)
+    assert len(seen) == exposure_scan.MAX_TREE_FILES
+
+
+def test_reconstructed_scan_per_file_cap(tmp_path, monkeypatch):
+    (tmp_path / "t").mkdir()
+    (tmp_path / "t" / "a_big.txt").write_text("y" * (exposure_scan.MAX_FILE_BYTES * 2))
+    seen = _spy(monkeypatch)
+    exposure_scan._scan_tree(tmp_path / "t", "http://x/.git/")
+    assert max(len(t) for t in seen) == exposure_scan.MAX_FILE_BYTES
+
+
+def test_scan_tree_skips_symlink_outside_tree(tmp_path, monkeypatch):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("OUTSIDE_SECRET")
+    (tmp_path / "t").mkdir()
+    (tmp_path / "t" / "real.txt").write_text("inside")
+    (tmp_path / "t" / "link.txt").symlink_to(outside)
+    seen = _spy(monkeypatch)
+    exposure_scan._scan_tree(tmp_path / "t", "http://x/.git/")
+    assert seen == ["inside"]
+
+
+def test_scan_tree_skips_git_objects_hooks_logs(tmp_path, monkeypatch):
+    t = tmp_path / "t"
+    for d in (".git/objects/ab", ".git/hooks", ".git/logs"):
+        (t / d).mkdir(parents=True)
+        (t / d / "f").write_text("SKIPME")
+    (t / ".git" / "config").write_text("CFG")
+    (t / "src.py").write_text("SRC")
+    seen = _spy(monkeypatch)
+    exposure_scan._scan_tree(t, "http://x/.git/")
+    assert seen == ["SRC", "CFG"]  # working tree first, then .git metadata
+
+
+def test_scan_tree_finding_carries_path(tmp_path):
+    t = tmp_path / "t"
+    (t / "app").mkdir(parents=True)
+    (t / "app" / "cfg.py").write_text(f"K='{AWS}'")
+    fs = exposure_scan._scan_tree(t, "http://x/.git/")
+    assert fs and "app/cfg.py" in fs[0]["name"]
+
+
+def test_env_rejects_minified_js_like_line():
+    assert not exposure_scan._valid_env("text/plain", b"a=1;b=2")
+
+
+def test_scratch_cleaned_on_success_and_failure(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch,
+           {"/.git/HEAD": (200, "text/plain", b"ref: refs/heads/main\n")})
+
+    def recon(url, dest, *a, **k):
+        dest.mkdir(parents=True)
+        (dest / "x").write_text("1")
+        return dest
+
+    monkeypatch.setattr(exposure_scan, "reconstruct_git", recon)
+    exposure_scan.exposure_scan("example.com", tmp_path)
+    assert not (tmp_path / "exposure_tmp").exists()
+
+    def boom(*a, **k):
+        raise exposure_scan.events.RunCancelled()
+
+    monkeypatch.setattr(exposure_scan, "reconstruct_git", boom)
+    try:
+        exposure_scan.exposure_scan("example.com", tmp_path)
+    except exposure_scan.events.RunCancelled:
+        pass
+    assert not (tmp_path / "exposure_tmp").exists()
 
 
 def test_dead_host_no_raise(tmp_path, monkeypatch):

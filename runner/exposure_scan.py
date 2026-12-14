@@ -6,6 +6,7 @@ each probe validates the BODY shape (and rejects HTML) before emitting.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -27,7 +28,7 @@ _BACKUPS = ("/backup.zip", "/backup.tar.gz", "/backup.sql", "/db.sql",
             "/dump.sql", "/site.zip", "/www.zip", "/database.sql")
 _HTML_MARK = re.compile(rb"<!doctype|<html|<head|<body|<script", re.IGNORECASE)
 _HEAD_RE = re.compile(r"(ref: refs/\S+|[0-9a-f]{40})")
-_ENV_LINE = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*\s*=")
+_ENV_LINE = re.compile(r"(?:export\s+)?[A-Z_][A-Z0-9_]*\s*=")
 _SQL_MARK = re.compile(rb"^\s*(--|/\*|CREATE |INSERT |DROP |SET )", re.IGNORECASE)
 
 
@@ -158,20 +159,47 @@ def _valid_backup(path: str, ctype, body) -> bool:
     return False
 
 
+def _tree_files(root: Path):
+    """Yield (path, rel) working-tree files first, then selected .git metadata.
+
+    Pruned: .git/objects, .git/hooks, .git/logs (noise / compressed blobs).
+    Symlinks are never yielded or followed.
+    """
+    root = Path(root)
+    skip_git = {"objects", "hooks", "logs"}
+    for phase in ("work", "git"):
+        for dirpath, dirs, files in os.walk(root, followlinks=False):
+            d = Path(dirpath)
+            in_git = d == root / ".git" or (root / ".git") in d.parents
+            if d == root:
+                dirs[:] = sorted(x for x in dirs if (x == ".git") == (phase == "git"))
+            elif in_git:
+                dirs[:] = sorted(x for x in dirs if not (d == root / ".git" and x in skip_git))
+            else:
+                dirs[:] = sorted(dirs)
+            if (phase == "git") != in_git:
+                continue
+            for fn in sorted(files):
+                p = d / fn
+                if not p.is_symlink():
+                    yield p, p.relative_to(root).as_posix()
+
+
 def _scan_tree(root: Path, source: str) -> list[dict]:
-    """scan_text a reconstructed tree, bounded by file count and bytes/file."""
+    """scan_text a reconstructed tree, bounded by file count and bytes/file.
+
+    Working-tree files are preferred over .git metadata; the file cap applies
+    during the walk. Each finding's name carries the file's tree-relative path.
+    """
     found: list[dict] = []
     seen: set[str] = set()
     n = 0
-    for p in sorted(Path(root).rglob("*")):
+    for p, rel in _tree_files(root):
         if n >= MAX_TREE_FILES:
             break
         try:
-            if not p.is_file() or p.is_symlink():
+            if not p.is_file():
                 continue
-            rel = p.relative_to(root).parts
-            if len(rel) > 1 and rel[0] == ".git" and rel[1] == "objects":
-                continue  # compressed blobs: not scannable as text
             with open(p, "rb") as fh:
                 data = fh.read(MAX_FILE_BYTES)
         except OSError:
@@ -180,6 +208,7 @@ def _scan_tree(root: Path, source: str) -> list[dict]:
         for f in scan_text(data.decode("utf-8", errors="replace"), source):
             if f["name"] not in seen:
                 seen.add(f["name"])
+                f["name"] = f"{f['name']} (in {rel})"
                 found.append(f)
     return found
 
