@@ -15,8 +15,10 @@ import json
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 
+from . import ipintel
 from . import proxy as proxymod
 from . import utils
 
@@ -151,4 +153,94 @@ def passive_dns_candidates(target: str, outdir: Path, proxy=None,
                 out.setdefault(ip, []).append(f"pdns:{name}")
     except Exception:  # noqa: BLE001
         return {}
+    return out
+
+
+# --------------------------------------------------------------------------
+# kaeferjaeger SNI dataset: per-cloud-provider dumps of "ip:port -- [SANs]"
+# scraped from TLS handshakes. Keyless. Files are large (tens to hundreds of
+# MB), so they are cached under ipintel.cache_dir()/kaeferjaeger with a TTL and
+# grepped as a stream. Live-verified 2026-12-14 (HTTP 200, line format below).
+# If the host moves, update _KJ_BASE / _KJ_FILES only.
+_KJ_BASE = "https://kaeferjaeger.gay/sni-ip-ranges"
+_KJ_FILES = {  # local cache name -> path under _KJ_BASE
+    "amazon.txt": "amazon/ipv4_merged_sni.txt",
+    "digitalocean.txt": "digitalocean/ipv4_merged_sni.txt",
+    "google.txt": "google/ipv4_merged_sni.txt",
+    "microsoft.txt": "microsoft/ipv4_merged_sni.txt",
+    "oracle.txt": "oracle/ipv4_merged_sni.txt",
+}
+_KJ_TTL = 7 * 86400  # the dataset is regenerated roughly weekly
+_KJ_LINE = re.compile(r"^(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?\s+--\s+\[(.*)\]\s*$")
+
+
+def _kj_download(url: str, dest: Path, proxy) -> None:
+    """Stream ``url`` to ``dest`` atomically (curl -o tmp, then rename)."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + ".part")
+    try:
+        utils.run([*_CURL, "-f", "--max-time", "900", *_proxy_args(proxy),
+                   "-o", str(tmp), url], timeout=920, **proxymod.run_kw(proxy))
+        if not tmp.is_file() or tmp.stat().st_size == 0:
+            raise OSError("empty download")
+        os.replace(tmp, dest)
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
+def _kj_grep(path: Path, tgt: str, out: dict) -> None:
+    dot = "." + tgt
+    with open(path, "r", errors="replace") as fh:
+        for line in fh:
+            if tgt not in line:  # cheap pre-filter; files are huge
+                continue
+            m = _KJ_LINE.match(line.strip())
+            ip = _global_ip(m.group(1)) if m else ""
+            if not ip:
+                continue
+            for san in m.group(2).split():
+                s = san.lower()
+                bare = s[2:] if s.startswith("*.") else s
+                if bare == tgt or bare.endswith(dot):
+                    hint = f"sni:{s}"
+                    if hint not in out.setdefault(ip, []):
+                        out[ip].append(hint)
+
+
+def kaeferjaeger_candidates(target: str, outdir: Path, proxy=None) -> dict[str, list[str]]:
+    """IPs whose TLS cert SANs cover ``target``, as ``{ip: ["sni:<san>"]}``.
+
+    Refreshes stale/missing provider files best-effort; a stale copy is still
+    used when the refresh fails. Never raises; ``{}`` when offline with no cache.
+    """
+    tgt = (target or "").strip().lower().rstrip(".")
+    if not tgt:
+        return {}
+    out: dict[str, list[str]] = {}
+    try:
+        kdir = ipintel.cache_dir() / "kaeferjaeger"
+        for name, rel in _KJ_FILES.items():
+            path = kdir / name
+            try:
+                fresh = time.time() - path.stat().st_mtime < _KJ_TTL
+            except OSError:
+                fresh = False
+            if not fresh:
+                try:
+                    _kj_download(f"{_KJ_BASE}/{rel}", path, proxy)
+                except Exception:  # noqa: BLE001 - offline: fall back to any cached copy
+                    utils.log(f"  kaeferjaeger/{name}: refresh failed")
+            if path.is_file():
+                try:
+                    _kj_grep(path, tgt, out)
+                except OSError:
+                    continue
+        for ip in out:
+            out[ip].sort()
+    except Exception:  # noqa: BLE001
+        return {}
+    utils.log(f"  kaeferjaeger: {len(out)} IP(s)")
     return out

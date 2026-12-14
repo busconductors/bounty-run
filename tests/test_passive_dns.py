@@ -134,5 +134,48 @@ class FetchKeySafetyTests(unittest.TestCase):
         self.assertFalse(any("virustotal" in u for u, _ in seen))
 
 
+SNI_AWS = (
+    "3.4.5.6:443 -- [www.example.com *.example.com other.test]\n"
+    "3.4.5.7:443 -- [notexample.com]\n"
+    "10.0.0.9:443 -- [example.com]\n"
+    "garbage line\n"
+)
+
+
+class KaeferjaegerTests(unittest.TestCase):
+    def _run(self, files, fetch=None):
+        with tempfile.TemporaryDirectory() as d:
+            cache = Path(d) / "cache"
+            kdir = cache / "kaeferjaeger"
+            kdir.mkdir(parents=True)
+            for name, body in files.items():
+                (kdir / name).write_text(body)
+            with mock.patch.object(passive_dns.ipintel, "cache_dir", lambda: cache), \
+                    mock.patch.object(passive_dns, "_kj_download",
+                                      fetch or mock.Mock(side_effect=OSError("offline"))):
+                return passive_dns.kaeferjaeger_candidates("example.com", Path(d))
+
+    def test_cached_file_maps_ip_with_san_hint(self):
+        out = self._run({"amazon.txt": SNI_AWS})
+        self.assertEqual(out, {"3.4.5.6": ["sni:*.example.com", "sni:www.example.com"]})
+
+    def test_offline_and_empty_cache_returns_empty(self):
+        self.assertEqual(self._run({}), {})
+
+    def test_stale_cache_with_failed_refresh_still_used(self):
+        with tempfile.TemporaryDirectory() as d:
+            cache = Path(d)
+            kdir = cache / "kaeferjaeger"
+            kdir.mkdir()
+            f = kdir / "amazon.txt"
+            f.write_text(SNI_AWS)
+            os.utime(f, (1, 1))
+            with mock.patch.object(passive_dns.ipintel, "cache_dir", lambda: cache), \
+                    mock.patch.object(passive_dns, "_kj_download",
+                                      mock.Mock(side_effect=OSError("offline"))):
+                out = passive_dns.kaeferjaeger_candidates("example.com", Path(d))
+        self.assertIn("3.4.5.6", out)
+
+
 if __name__ == "__main__":
     unittest.main()
