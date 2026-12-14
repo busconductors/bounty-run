@@ -177,5 +177,65 @@ class KaeferjaegerTests(unittest.TestCase):
         self.assertIn("3.4.5.6", out)
 
 
+class KaeferjaegerRefreshTests(unittest.TestCase):
+    def _ctx(self, d):
+        cache = Path(d)
+        return cache, mock.patch.object(passive_dns.ipintel, "cache_dir", lambda: cache)
+
+    def test_real_download_runs_end_to_end(self):
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            Path(cmd[cmd.index("-o") + 1]).write_text(SNI_AWS)
+            return ""
+        with tempfile.TemporaryDirectory() as d:
+            cache, ctx = self._ctx(d)
+            with ctx, mock.patch.object(passive_dns.utils, "run", fake_run):
+                out = passive_dns.kaeferjaeger_candidates("EXAMPLE.com", Path(d))
+            self.assertIn("3.4.5.6", out)
+            self.assertEqual(len(calls), len(passive_dns._KJ_FILES))
+            self.assertIn("--max-filesize", calls[0])
+            self.assertTrue((cache / "kaeferjaeger" / "amazon.txt").is_file())
+            self.assertEqual([p.name for p in (cache / "kaeferjaeger").glob("*.part")], [])
+
+    def test_failed_refresh_is_remembered(self):
+        run = mock.Mock(side_effect=OSError("offline"))
+        with tempfile.TemporaryDirectory() as d:
+            _, ctx = self._ctx(d)
+            with ctx, mock.patch.object(passive_dns.utils, "run", run):
+                self.assertEqual(passive_dns.kaeferjaeger_candidates("example.com", Path(d)), {})
+                n = run.call_count
+                self.assertEqual(n, len(passive_dns._KJ_FILES))
+                passive_dns.kaeferjaeger_candidates("example.com", Path(d))
+            self.assertEqual(run.call_count, n)
+
+    def test_fresh_cache_skips_download_stale_refreshes(self):
+        with tempfile.TemporaryDirectory() as d:
+            cache, ctx = self._ctx(d)
+            kdir = cache / "kaeferjaeger"
+            kdir.mkdir()
+            for name in passive_dns._KJ_FILES:
+                (kdir / name).write_text(SNI_AWS)
+            dl = mock.Mock()
+            with ctx, mock.patch.object(passive_dns, "_kj_download", dl):
+                passive_dns.kaeferjaeger_candidates("example.com", Path(d))
+                dl.assert_not_called()
+                os.utime(kdir / "amazon.txt", (1, 1))
+                passive_dns.kaeferjaeger_candidates("example.com", Path(d))
+                self.assertEqual(dl.call_count, 1)
+
+    def test_refresh_false_downloads_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            cache, ctx = self._ctx(d)
+            (cache / "kaeferjaeger").mkdir()
+            (cache / "kaeferjaeger" / "amazon.txt").write_text(SNI_AWS)
+            dl = mock.Mock()
+            with ctx, mock.patch.object(passive_dns, "_kj_download", dl):
+                out = passive_dns.kaeferjaeger_candidates("example.com", Path(d), refresh=False)
+            dl.assert_not_called()
+            self.assertIn("3.4.5.6", out)
+
+
 if __name__ == "__main__":
     unittest.main()

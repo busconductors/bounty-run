@@ -171,17 +171,23 @@ _KJ_FILES = {  # local cache name -> path under _KJ_BASE
     "oracle.txt": "oracle/ipv4_merged_sni.txt",
 }
 _KJ_TTL = 7 * 86400  # the dataset is regenerated roughly weekly
+_KJ_MAX_TIME = 300             # per-file curl --max-time (seconds)
+_KJ_MAX_BYTES = 600 * 1024 * 1024  # per-file curl --max-filesize cap
+_KJ_FAIL_RETRY = 6 * 3600      # a failed refresh is not retried for this long
 _KJ_LINE = re.compile(r"^(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?\s+--\s+\[(.*)\]\s*$")
 
 
 def _kj_download(url: str, dest: Path, proxy) -> None:
-    """Stream ``url`` to ``dest`` atomically (curl -o tmp, then rename)."""
+    """Stream ``url`` to ``dest`` atomically (unique temp file, then rename)."""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_name(dest.name + ".part")
+    fd, tmpname = tempfile.mkstemp(prefix=dest.name + ".", suffix=".part", dir=dest.parent)
+    os.close(fd)
+    tmp = Path(tmpname)
     try:
-        utils.run([*_CURL, "-f", "--max-time", "900", *_proxy_args(proxy),
-                   "-o", str(tmp), url], timeout=920, **proxymod.run_kw(proxy))
-        if not tmp.is_file() or tmp.stat().st_size == 0:
+        utils.run([*_CURL, "-f", "--max-time", str(_KJ_MAX_TIME),
+                   "--max-filesize", str(_KJ_MAX_BYTES), *_proxy_args(proxy),
+                   "-o", str(tmp), url], timeout=_KJ_MAX_TIME + 20, **proxymod.run_kw(proxy))
+        if tmp.stat().st_size == 0:
             raise OSError("empty download")
         os.replace(tmp, dest)
     finally:
@@ -195,7 +201,7 @@ def _kj_grep(path: Path, tgt: str, out: dict) -> None:
     dot = "." + tgt
     with open(path, "r", errors="replace") as fh:
         for line in fh:
-            if tgt not in line:  # cheap pre-filter; files are huge
+            if tgt not in line.lower():  # cheap pre-filter; files are huge
                 continue
             m = _KJ_LINE.match(line.strip())
             ip = _global_ip(m.group(1)) if m else ""
@@ -210,11 +216,21 @@ def _kj_grep(path: Path, tgt: str, out: dict) -> None:
                         out[ip].append(hint)
 
 
-def kaeferjaeger_candidates(target: str, outdir: Path, proxy=None) -> dict[str, list[str]]:
+def _age(path: Path) -> float:
+    """Seconds since ``path`` was modified; infinity if absent."""
+    try:
+        return time.time() - path.stat().st_mtime
+    except OSError:
+        return float("inf")
+
+
+def kaeferjaeger_candidates(target: str, outdir: Path, proxy=None,
+                            refresh: bool = True) -> dict[str, list[str]]:
     """IPs whose TLS cert SANs cover ``target``, as ``{ip: ["sni:<san>"]}``.
 
     Refreshes stale/missing provider files best-effort; a stale copy is still
-    used when the refresh fails. Never raises; ``{}`` when offline with no cache.
+    used when the refresh fails (and a failure is remembered for
+    ``_KJ_FAIL_RETRY``). ``refresh=False`` is cached-only: nothing is downloaded. Never raises; ``{}`` when offline with no cache.
     """
     tgt = (target or "").strip().lower().rstrip(".")
     if not tgt:
@@ -224,15 +240,17 @@ def kaeferjaeger_candidates(target: str, outdir: Path, proxy=None) -> dict[str, 
         kdir = ipintel.cache_dir() / "kaeferjaeger"
         for name, rel in _KJ_FILES.items():
             path = kdir / name
-            try:
-                fresh = time.time() - path.stat().st_mtime < _KJ_TTL
-            except OSError:
-                fresh = False
-            if not fresh:
+            marker = path.with_name(name + ".failed")
+            if refresh and not (_age(path) < _KJ_TTL or _age(marker) < _KJ_FAIL_RETRY):
                 try:
                     _kj_download(f"{_KJ_BASE}/{rel}", path, proxy)
                 except Exception:  # noqa: BLE001 - offline: fall back to any cached copy
                     utils.log(f"  kaeferjaeger/{name}: refresh failed")
+                    try:
+                        marker.parent.mkdir(parents=True, exist_ok=True)
+                        marker.touch()
+                    except OSError:
+                        pass
             if path.is_file():
                 try:
                     _kj_grep(path, tgt, out)
