@@ -68,6 +68,9 @@ class OriginDeepTests(unittest.TestCase):
         self.outdir = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
         self.target = "example.com"
+        p0 = mock.patch.object(origin_deep, "_RETRY_DELAY", 0)
+        p0.start()
+        self.addCleanup(p0.stop)
         # Hermetic: no CNAMEs unless a test says otherwise (name is its own canonical).
         p = mock.patch.object(stages, "_canonical_name", side_effect=lambda h: h)
         self.canonical = p.start()
@@ -76,7 +79,7 @@ class OriginDeepTests(unittest.TestCase):
     def test_crtsh_curl_argv(self):
         with mock.patch.object(utils, "run", return_value="") as run:
             origin_deep.origin_deep(self.target, self.outdir, {})
-        self.assertEqual(run.call_args.args[0], [
+        self.assertEqual(run.call_args_list[0].args[0], [
             "curl", "-sS", "--connect-timeout", "10", "--max-time", "30",
             "https://crt.sh/?q=%25.example.com&output=json"])
 
@@ -211,6 +214,62 @@ class OriginDeepTests(unittest.TestCase):
         with mock.patch.object(utils, "run", return_value=json.dumps({"oops": True})):
             rows = origin_deep.origin_deep(self.target, self.outdir, {})
         self.assertEqual(rows, [])
+
+
+class CertshCandidatesTests(unittest.TestCase):
+    """certsh_candidates: crt.sh retry/cache + Cert Spotter failover; never raises."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.outdir = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        for p in (mock.patch.object(origin_deep, "_RETRY_DELAY", 0),
+                  mock.patch.object(stages, "_canonical_name", side_effect=lambda h: h),
+                  mock.patch.object(stages, "_cloudflare_ranges",
+                                    return_value=list(CF_RANGES))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_certsh_failover_to_certspotter(self):
+        spotter = json.dumps([{"dns_names": ["*.example.com", "api.example.com",
+                                             "unrelated.org"]}])
+
+        def run(cmd, **kw):
+            return spotter if "certspotter" in " ".join(cmd) else ""
+
+        with mock.patch.object(utils, "run", side_effect=run), \
+             mock.patch.object(origin_deep, "_is_global", return_value=True), \
+             mock.patch.object(stages, "_resolve_all",
+                               side_effect=lambda h: ["198.51.100.7"] if h == "api.example.com" else []):
+            cands = origin_deep.certsh_candidates("example.com", self.outdir)
+        self.assertIn("198.51.100.7", cands)
+        self.assertEqual(cands["198.51.100.7"], ["certspotter:api.example.com"])
+
+    def test_certsh_empty_does_not_raise(self):
+        with mock.patch.object(utils, "run", return_value=""):
+            self.assertEqual(origin_deep.certsh_candidates("example.com", self.outdir), {})
+
+    def test_certsh_run_exception_does_not_raise(self):
+        with mock.patch.object(utils, "run", side_effect=RuntimeError("boom")):
+            self.assertEqual(origin_deep.certsh_candidates("example.com", self.outdir), {})
+
+    def test_certsh_cache_used_when_sources_die(self):
+        crt = crt_json([{"name_value": "mail.example.com"}])
+        with mock.patch.object(utils, "run", return_value=crt), \
+             mock.patch.object(stages, "_resolve_all", return_value=["93.184.216.34"]):
+            first = origin_deep.certsh_candidates("example.com", self.outdir)
+        self.assertEqual(first, {"93.184.216.34": ["crtsh:mail.example.com"]})
+        with mock.patch.object(utils, "run", return_value="") as run, \
+             mock.patch.object(stages, "_resolve_all", return_value=["93.184.216.34"]):
+            again = origin_deep.certsh_candidates("example.com", self.outdir)
+        self.assertEqual(again, first)
+        self.assertEqual(run.call_count, 0)  # fresh cache short-circuits the network
+
+    def test_merge_candidates_unions_hints(self):
+        m = origin_deep._merge_candidates({"1.2.3.4": ["a"]},
+                                          {"1.2.3.4": ["b", "a"], "5.6.7.8": ["c"]})
+        self.assertEqual(sorted(m["1.2.3.4"]), ["a", "b"])
+        self.assertEqual(m["5.6.7.8"], ["c"])
 
 
 if __name__ == "__main__":
