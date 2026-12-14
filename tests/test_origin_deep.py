@@ -12,6 +12,7 @@ import re
 import shlex
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -68,6 +69,12 @@ class OriginDeepTests(unittest.TestCase):
         self.outdir = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
         self.target = "example.com"
+        _d = tempfile.TemporaryDirectory()
+        self.addCleanup(_d.cleanup)
+        pe = mock.patch.dict("os.environ", {"BOUNTY_RUN_IPINTEL_DIR": _d.name})
+        pe.start()
+        self.addCleanup(pe.stop)
+        self.cachedir = Path(_d.name)
         p0 = mock.patch.object(origin_deep, "_RETRY_DELAY", 0)
         p0.start()
         self.addCleanup(p0.stop)
@@ -223,6 +230,12 @@ class CertshCandidatesTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.outdir = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
+        _d = tempfile.TemporaryDirectory()
+        self.addCleanup(_d.cleanup)
+        pe = mock.patch.dict("os.environ", {"BOUNTY_RUN_IPINTEL_DIR": _d.name})
+        pe.start()
+        self.addCleanup(pe.stop)
+        self.cachedir = Path(_d.name)
         for p in (mock.patch.object(origin_deep, "_RETRY_DELAY", 0),
                   mock.patch.object(stages, "_canonical_name", side_effect=lambda h: h),
                   mock.patch.object(stages, "_cloudflare_ranges",
@@ -237,13 +250,16 @@ class CertshCandidatesTests(unittest.TestCase):
         def run(cmd, **kw):
             return spotter if "certspotter" in " ".join(cmd) else ""
 
-        with mock.patch.object(utils, "run", side_effect=run), \
-             mock.patch.object(origin_deep, "_is_global", return_value=True), \
+        with mock.patch.object(utils, "run", side_effect=run) as runm, \
              mock.patch.object(stages, "_resolve_all",
-                               side_effect=lambda h: ["198.51.100.7"] if h == "api.example.com" else []):
+                               side_effect=lambda h: ["93.184.216.34"] if h == "api.example.com" else []):
             cands = origin_deep.certsh_candidates("example.com", self.outdir)
-        self.assertIn("198.51.100.7", cands)
-        self.assertEqual(cands["198.51.100.7"], ["certspotter:api.example.com"])
+        self.assertIn("93.184.216.34", cands)
+        self.assertEqual(cands["93.184.216.34"], ["certspotter:api.example.com"])
+        # crt.sh tried (and retried) before the single Cert Spotter call
+        self.assertEqual(runm.call_count, origin_deep._RETRY_ATTEMPTS + 1)
+        self.assertIn("crt.sh", runm.call_args_list[0].args[0][-1])
+        self.assertIn("certspotter", runm.call_args_list[-1].args[0][-1])
 
     def test_certsh_empty_does_not_raise(self):
         with mock.patch.object(utils, "run", return_value=""):
@@ -264,6 +280,25 @@ class CertshCandidatesTests(unittest.TestCase):
             again = origin_deep.certsh_candidates("example.com", self.outdir)
         self.assertEqual(again, first)
         self.assertEqual(run.call_count, 0)  # fresh cache short-circuits the network
+
+    def test_certsh_stale_cache_used_when_both_sources_dead(self):
+        path = origin_deep._cache_path("example.com")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        old = time.time() - origin_deep._CACHE_TTL - 60
+        path.write_text(json.dumps({"target": "example.com", "ts": old,
+                                    "source": "crtsh", "subs": ["old.example.com"]}))
+        with mock.patch.object(utils, "run", return_value="") as run, \
+             mock.patch.object(utils, "warn") as warn, \
+             mock.patch.object(stages, "_resolve_all", return_value=["93.184.216.34"]):
+            got = origin_deep.certsh_candidates("example.com", self.outdir)
+        self.assertEqual(got, {"93.184.216.34": ["crtsh:old.example.com"]})
+        self.assertGreater(run.call_count, 0)  # TTL expired: network was tried
+        self.assertTrue(any("stale" in c.args[0] for c in warn.call_args_list))
+
+    def test_certsh_cache_is_per_target(self):
+        a = origin_deep._cache_path("a.com")
+        self.assertNotEqual(a, origin_deep._cache_path("b.com"))
+        self.assertTrue(str(a).startswith(str(self.cachedir)))
 
     def test_merge_candidates_unions_hints(self):
         m = origin_deep._merge_candidates({"1.2.3.4": ["a"]},

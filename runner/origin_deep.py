@@ -20,8 +20,8 @@ import json
 import time
 from pathlib import Path
 
+from . import ipintel, stages, utils
 from . import proxy as proxymod
-from . import stages, utils
 
 _RETRY_ATTEMPTS = 2        # live crt.sh tries before failing over
 _RETRY_DELAY = 3           # seconds between tries (tests zero it)
@@ -36,14 +36,16 @@ def _is_global(ip: str) -> bool:
         return False
 
 
-def _cache_path(outdir: Path) -> Path:
-    return Path(outdir) / "certsh_cache.json"
+def _cache_path(target: str) -> Path:
+    """Persistent per-target cache (shared ipintel cache root, survives runs)."""
+    safe = "".join(c if c.isalnum() or c in ".-" else "_" for c in target)
+    return ipintel.cache_dir() / "certsh" / f"{safe}.json"
 
 
-def _read_cache(outdir: Path, target: str, fresh_only: bool):
+def _read_cache(target: str, fresh_only: bool):
     """Cached ``(source, subs)`` for ``target`` or None; never raises."""
     try:
-        d = json.loads(_cache_path(outdir).read_text())
+        d = json.loads(_cache_path(target).read_text())
         if d.get("target") != target or not d.get("subs"):
             return None
         if fresh_only and time.time() - float(d.get("ts", 0)) > _CACHE_TTL:
@@ -53,9 +55,11 @@ def _read_cache(outdir: Path, target: str, fresh_only: bool):
         return None
 
 
-def _write_cache(outdir: Path, target: str, source: str, subs: set) -> None:
+def _write_cache(target: str, source: str, subs: set) -> None:
     try:
-        _cache_path(outdir).write_text(json.dumps(
+        path = _cache_path(target)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(
             {"target": target, "ts": time.time(), "source": source,
              "subs": sorted(subs)}))
     except OSError:
@@ -122,7 +126,7 @@ def certsh_candidates(target: str, outdir: Path, proxy=None) -> dict[str, list[s
     """
     tgt = target.strip().lower()
     try:
-        cached = _read_cache(outdir, tgt, fresh_only=True)
+        cached = _read_cache(tgt, fresh_only=True)
         if cached:
             source, subs = cached[0], set(cached[1])
             utils.log(f"  {len(subs)} subdomain(s) from fresh {source} cache")
@@ -132,9 +136,9 @@ def certsh_candidates(target: str, outdir: Path, proxy=None) -> dict[str, list[s
                 utils.warn("  crt.sh returned no usable data — trying Cert Spotter")
                 source, subs = "certspotter", _certspotter_subs(tgt, proxy)
             if subs:
-                _write_cache(outdir, tgt, source, subs)
+                _write_cache(tgt, source, subs)
             else:
-                cached = _read_cache(outdir, tgt, fresh_only=False)
+                cached = _read_cache(tgt, fresh_only=False)
                 if not cached:
                     utils.warn("  crt.sh and Cert Spotter both empty — no CT candidates")
                     return {}
