@@ -108,6 +108,12 @@ TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec("cdncheck", ("origin_deep",), _GO.format("projectdiscovery/cdncheck/cmd/cdncheck"),
              install_methods=(("go", _GO_PKG.format("projectdiscovery/cdncheck/cmd/cdncheck")),),
              optional=True, probe=_PD_PROBE, version_re=_LABELLED),
+    ToolSpec("git-dumper", ("exposure",), "pipx install git-dumper (needs: git)",
+             install_methods=(("pipx", "git-dumper"),), optional=True),
+    # runtime co-dependency of git-dumper (checked by exposure_scan.reconstruct_git)
+    ToolSpec("git", ("exposure",), _APT.format("git"),
+             install_methods=(("apt", "git"),), optional=True,
+             probe=("--version",), version_re=r"git version " + _GENERIC),
     ToolSpec("ffuf", ("content",), _GO.format("ffuf/ffuf/v2"),
              install_methods=(("go", _GO_PKG.format("ffuf/ffuf/v2")),), probe=("-V",)),
     ToolSpec("sqlmap", ("param",), _APT.format("sqlmap"),
