@@ -988,6 +988,26 @@ TAKEOVER_BODIES = (
 )
 
 
+# Takeover-capable providers: (CNAME-target regex, service label, TAKEOVER_BODIES
+# provider key, claimable_when_target_nxdomain). Flavor 1 (resolving host) needs a
+# TAKEOVER_BODIES needle for the provider in the served body; flavor 2 (dangling
+# CNAME) needs the flag, i.e. the target name is itself claimable when unregistered.
+CLAIMABLE_PROVIDERS = (
+    (r"(^|\.)s3[.-][a-z0-9.-]*amazonaws\.com$", "s3", "aws", False),
+    (r"(^|\.)github\.io$", "github", "github", False),
+    (r"(^|\.)herokuapp\.com$|(^|\.)herokudns\.com$", "heroku", "heroku", False),
+    (r"(^|\.)myshopify\.com$", "shopify", "shopify", False),
+    (r"(^|\.)netlify\.(app|com)$", "netlify", "netlify", False),
+    (r"(^|\.)pantheonsite\.io$", "pantheon", "pantheon", False),
+    (r"(^|\.)vercel\.app$|(^|\.)vercel-dns\.com$", "vercel", "vercel", False),
+    (r"(^|\.)elasticbeanstalk\.com$", "elasticbeanstalk", "aws", True),
+    (r"(^|\.)azurewebsites\.net$", "azurewebsites", "microsoft", True),
+    (r"(^|\.)cloudapp\.(net|azure\.com)$", "azurecloudapp", "microsoft", True),
+    (r"(^|\.)trafficmanager\.net$", "azuretrafficmanager", "microsoft", True),
+    (r"(^|\.)blob\.core\.windows\.net$", "azureblob", "microsoft", True),
+)
+
+
 def _name_matches(name: str, pattern: str) -> bool:
     name = (name or "").lower().rstrip(".")
     if pattern.startswith("*."):
