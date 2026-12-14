@@ -88,6 +88,36 @@ def secret_scan(target: str, outdir: Path) -> list[dict]:
     return findings
 
 
+def scan_text(text: str, source: str) -> list[dict]:
+    """Scan raw `text` for secrets; pure (no HTTP/state), never raises.
+
+    One finding per pattern class. `source` (URL or path label) becomes the
+    finding's `url`; `host` is derived from it (falls back to `source`). The
+    matched value is redacted to its last 4 chars in `evidence`.
+    """
+    if not isinstance(text, str) or not text:
+        return []
+    source = str(source)
+    try:
+        host = urlsplit(source).hostname or source
+    except ValueError:
+        host = source
+    out: list[dict] = []
+    for cls, pattern in PATTERNS.items():
+        m = re.search(pattern, text, re.IGNORECASE)
+        if not m:
+            continue
+        out.append({
+            "severity": "low" if cls in _LOW_SEVERITY else "high",
+            "template": "secret-exposure",
+            "name": f"Exposed {_LABELS.get(cls, cls)}",
+            "url": source,
+            "host": host,
+            "evidence": "..." + m.group(0)[-4:],
+        })
+    return out
+
+
 def _read_live_hosts(path) -> list[str]:
     """First tab-separated field of each non-empty line."""
     hosts = []
@@ -132,21 +162,11 @@ def _scan_host(host: str, max_js: int, timeout) -> list[dict]:
     seen_classes: set[str] = set()
 
     def scan(text: str, url: str) -> None:
-        for cls, pattern in PATTERNS.items():
-            if cls in seen_classes:
+        for f in scan_text(text, url):
+            if f["name"] in seen_classes:
                 continue
-            m = re.search(pattern, text, re.IGNORECASE)
-            if not m:
-                continue
-            seen_classes.add(cls)
-            f = {
-                "severity": "low" if cls in _LOW_SEVERITY else "high",
-                "template": "secret-exposure",
-                "name": f"Exposed {_LABELS.get(cls, cls)}",
-                "url": url,
-                "host": host,
-                "evidence": "..." + m.group(0)[-4:],
-            }
+            seen_classes.add(f["name"])
+            f["host"] = host
             findings.append(f)
             evidence.attach(f, url)
 

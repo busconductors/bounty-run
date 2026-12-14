@@ -182,3 +182,20 @@ class TestGuards(SecretScanBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestScanText(unittest.TestCase):
+    def test_scan_text_finds_secret_with_source(self):
+        out = ss.scan_text("x aws_key AKIAABCDEFGHIJKLMNOP y", "http://x/.env")
+        self.assertEqual(len(out), 1)
+        f = out[0]
+        self.assertEqual(f["template"], "secret-exposure")
+        self.assertEqual(f["severity"], "high")
+        self.assertEqual(f["name"], "Exposed AWS access key")
+        self.assertEqual(f["url"], "http://x/.env")
+        self.assertEqual(f["host"], "x")
+        self.assertEqual(f["evidence"], "...MNOP")
+
+    def test_scan_text_clean_and_bad_input(self):
+        self.assertEqual(ss.scan_text("nothing here", "http://x/"), [])
+        self.assertEqual(ss.scan_text(None, "http://x/"), [])
