@@ -95,7 +95,7 @@ const presetDefault = "standard"
 
 var presets = []preset{
 	{"quick", "Quick     ~5 min", "~5 min · light/passive: subs, panels, live hosts, CF + origin, WAF, dorks, secrets, headers, CORS, tech", quickOn},
-	{"standard", "Standard  ~20-30 min", "~20-30 min · Quick + nmap top-1000, nuclei, ffuf, katana", standardOn},
+	{"standard", "Standard  ~20-30 min", "~20-30 min · Quick + nmap top-1000, nuclei, ffuf, katana, exposed .git/.env", standardOn},
 	{"deep", "Deep      hours", "hours · active/intrusive: Standard + sqlmap, sslyze, nikto, metis, headi, amass, nmap all ports", deepOn},
 	{"custom", "Custom", "pick stages one by one on the next page", nil},
 }

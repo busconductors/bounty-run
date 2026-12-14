@@ -180,10 +180,6 @@ class TestGuards(SecretScanBase):
                          ["a.example.com", "b.example.com", "c.example.com"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestScanText(unittest.TestCase):
     def test_scan_text_finds_secret_with_source(self):
         out = ss.scan_text("x aws_key AKIAABCDEFGHIJKLMNOP y", "http://x/.env")
@@ -199,3 +195,7 @@ class TestScanText(unittest.TestCase):
     def test_scan_text_clean_and_bad_input(self):
         self.assertEqual(ss.scan_text("nothing here", "http://x/"), [])
         self.assertEqual(ss.scan_text(None, "http://x/"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
