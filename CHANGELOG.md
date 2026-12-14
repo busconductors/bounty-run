@@ -5,8 +5,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-14
+
 ### Added
 
+- **`origin_deep` candidate fan-out** — origin discovery now goes beyond crt.sh: Cert Spotter failover with a persistent CT cache, DNS-record (MX/SPF/direct-connect) leaks, passive/historical DNS (Mnemonic and DNSDumpster keyless; VirusTotal and SecurityTrails optional with keys), the kaeferjaeger SNI dataset, and a `cdncheck` CDN/WAF edge pre-filter; all candidates are merged into the single classifier call.
 - **`exposure` stage (#24)** — validated detection of exposed `.git`, `.env`, source maps and backup files on live hosts, with optional `git-dumper` reconstruction and secret scanning; on by default in Standard and Deep.
 - **`takeover` stage (#25)** — flags subdomains whose CNAME points at an unclaimed provider resource (resolving body fingerprint or NXDOMAIN-confirmed dangling CNAME), with a wildcard-DNS control to suppress false positives; on by default in Standard and Deep.
 
