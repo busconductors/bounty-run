@@ -91,11 +91,11 @@ func TestLaunchPresetOptions(t *testing.T) {
 		skip   []string
 		flags  engine.Options // only the bool flags are compared
 	}{
-		{"quick", nil, []string{"vuln", "content", "api", "param", "exposure"}, engine.Options{}},
+		{"quick", nil, []string{"vuln", "content", "api", "param", "exposure", "takeover"}, engine.Options{}},
 		{"standard", nil, []string{"param"}, engine.Options{Nmap: true}},
 		{"deep", nil, nil, engine.Options{Amass: true, Nmap: true, NmapFull: true, TLS: true, Nikto: true, Metis: true, Headi: true, Noauth: true, Shots: true, Svcenum: true}},
 		{"custom", []string{"subs", "live", "nikto", "headi"}, []string{"panel", "cf", "origin", "origin_deep", "waf", "dork",
-			"vuln", "content", "api", "param", "secret", "headers", "cors", "tech", "exposure"}, engine.Options{Nikto: true, Headi: true}},
+			"vuln", "content", "api", "param", "secret", "headers", "cors", "tech", "exposure", "takeover"}, engine.Options{Nikto: true, Headi: true}},
 	}
 	for _, c := range cases {
 		l := newLaunch(Config{})
@@ -235,7 +235,7 @@ func TestStageIDsMatchEngine(t *testing.T) {
 	// Every preset's argv must parse and plan exactly the intended stages.
 	planned := map[string][]string{
 		"quick":    {"subs", "panel", "live", "cf", "origin", "waf", "dork", "secret", "headers", "cors", "tech"},
-		"standard": {"subs", "panel", "live", "cf", "origin", "nmap", "waf", "dork", "vuln", "content", "api", "secret", "headers", "cors", "tech", "exposure"},
+		"standard": {"subs", "panel", "live", "cf", "origin", "nmap", "waf", "dork", "vuln", "content", "api", "secret", "headers", "cors", "tech", "exposure", "takeover"},
 		"deep":     stageIDs,
 	}
 	const script = `import json, sys

@@ -33,6 +33,7 @@ from runner import (  # noqa: E402
     param_scan,
     secret_scan,
     stages,
+    takeover_scan,
     tech_scan,
     tls_scan,
     waf_scan,
@@ -73,6 +74,7 @@ STAGE_MOCKS = {
     "api_endpoints_scan": (api_endpoints, "api_endpoints_scan", [_f("api:swagger", "info", path="/swagger")]),
     "param_scan": (param_scan, "param_scan", []),
     "exposure_scan": (exposure_scan, "exposure_scan", []),
+    "takeover_scan": (takeover_scan, "takeover_scan", []),
     "secret_scan": (secret_scan, "secret_scan", [_f("secret:aws-key", "high", path="/app.js")]),
     "metis_check": (metis_check, "metis_check", []),
     "security_headers_scan": (http_headers, "security_headers_scan", [_f("header:missing-hsts", "low")]),
@@ -162,13 +164,13 @@ class TestEventSequence(unittest.TestCase):
         args = cli.build_parser().parse_args(["a.com"])
         self.assertEqual(cli.PLANNED_STAGES(args, set()), [
             "subs", "panel", "live", "cf", "origin", "waf", "dork", "vuln",
-            "content", "api", "param", "secret", "headers", "cors", "tech", "exposure"])
+            "content", "api", "param", "secret", "headers", "cors", "tech", "exposure", "takeover"])
         args = cli.build_parser().parse_args(
             ["a.com", "--nmap", "--tls", "--nikto", "--metis", "--headi"])
         self.assertEqual(cli.PLANNED_STAGES(args, {"subs", "origin", "vuln"}), [
             "panel", "live", "cf", "nmap", "waf", "dork", "tls", "nikto",
             "content", "api", "param", "secret", "metis", "headers", "cors",
-            "tech", "headi", "exposure"])
+            "tech", "headi", "exposure", "takeover"])
 
     def test_event_sequence_ok_run(self):
         rc, _, tmp, exc = run_with_events()

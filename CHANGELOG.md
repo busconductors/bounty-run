@@ -8,6 +8,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - **`exposure` stage (#24)** — validated detection of exposed `.git`, `.env`, source maps and backup files on live hosts, with optional `git-dumper` reconstruction and secret scanning; on by default in Standard and Deep.
+- **`takeover` stage (#25)** — flags subdomains whose CNAME points at an unclaimed provider resource (resolving body fingerprint or NXDOMAIN-confirmed dangling CNAME), with a wildcard-DNS control to suppress false positives; on by default in Standard and Deep.
 
 ## [1.9.2] - 2026-12-12
 

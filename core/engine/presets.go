@@ -14,7 +14,7 @@ type Preset struct {
 // Presets returns Quick, Standard and Deep. Each call returns fresh slices.
 func Presets() []Preset {
 	quick := []string{"subs", "panel", "live", "cf", "origin", "origin_deep", "waf", "dork", "secret", "headers", "cors", "tech"}
-	standard := append(slices.Clone(quick), "nmap", "vuln", "content", "api", "exposure")
+	standard := append(slices.Clone(quick), "nmap", "vuln", "content", "api", "exposure", "takeover")
 	deep := append(slices.Clone(standard), "param", "tls", "nikto", "metis", "headi", "noauth", "shots", "svcenum")
 	return []Preset{
 		{ID: "quick", Stages: quick},

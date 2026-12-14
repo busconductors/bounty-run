@@ -43,6 +43,7 @@ from . import (
     stage_registry,
     stages,
     svc_enum,
+    takeover_scan,
     tech_scan,
     tls_scan,
     tracker,
@@ -131,7 +132,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "bounty-run\\wordlists\\common.txt under LOCALAPPDATA)")
     p.add_argument("--skip",
                    help="comma-separated stages to skip: subs,live,cf,origin,origin_deep,vuln,content,"
-                        "param,secret,headers,cors,tech,api,metis,headi,nmap,panel,waf,dork,tls,nikto,noauth,ports,shots,svcenum,exposure")
+                        "param,secret,headers,cors,tech,api,metis,headi,nmap,panel,waf,dork,tls,nikto,noauth,ports,shots,svcenum,exposure,takeover")
     p.add_argument("--metis", action="store_true", help="also run the Metis autocheck CVE sweep (off by default)")
     p.add_argument("--headi", action="store_true",
                    help="also run the headi header-injection scan (off by default; intrusive)")
@@ -817,6 +818,8 @@ def _pipeline(args, target: str, outdir: Path, skip: set[str], st: RunState,
              checks=getattr(args, "svcenum_checks", None), max_hosts=host_cap)
     if ok("exposure"):
         scan("exposure", exposure_scan.exposure_scan, target, outdir, **pkw)
+    if ok("takeover"):
+        scan("takeover", takeover_scan.takeover_scan, target, outdir, **pkw)
 
 
 def _wafw00f_has_socks() -> bool:

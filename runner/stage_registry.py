@@ -65,6 +65,7 @@ STAGES: tuple[StageSpec, ...] = (
     StageSpec("shots", 22, "WEB SCREENSHOTS", Tier.ACTIVE, opt_in_flag="shots"),
     StageSpec("svcenum", 23, "SERVICE ENUMERATION", Tier.INTRUSIVE, opt_in_flag="svcenum"),
     StageSpec("exposure", 24, "EXPOSED SOURCE / SECRETS", Tier.ACTIVE),
+    StageSpec("takeover", 25, "SUBDOMAIN TAKEOVER", Tier.ACTIVE),
 )
 
 SPEC: dict[str, StageSpec] = {s.id: s for s in STAGES}

@@ -6,7 +6,7 @@ from runner import stage_registry as sr
 # The exact literal that lived in cli.py before the registry.
 LEGACY_STAGE_IDS = ["subs", "panel", "live", "cf", "origin", "nmap", "waf", "dork", "tls",
                     "nikto", "vuln", "content", "api", "param", "secret", "metis",
-                    "headers", "cors", "tech", "headi", "noauth", "shots", "svcenum", "exposure"]
+                    "headers", "cors", "tech", "headi", "noauth", "shots", "svcenum", "exposure", "takeover"]
 LEGACY_OPT_IN = {"nmap", "tls", "nikto", "metis", "headi", "noauth", "shots", "svcenum"}
 
 
@@ -28,7 +28,7 @@ class TestParity:
         assert sr.STAGE_IDS == LEGACY_STAGE_IDS
 
     def test_total_stages(self):
-        assert sr.TOTAL_STAGES == 24
+        assert sr.TOTAL_STAGES == 25
 
     def test_opt_in_set_identical(self):
         assert sr.OPT_IN_STAGES == LEGACY_OPT_IN
@@ -66,9 +66,17 @@ class TestParity:
         spec = sr.SPEC["exposure"]
         assert (spec.num, spec.title, spec.tier) == (24, "EXPOSED SOURCE / SECRETS", sr.Tier.ACTIVE)
         assert spec.opt_in_flag is None and spec.parent is None
-        assert sr.STAGE_IDS[-1] == "exposure" and sr.STAGE_IDS[-2] == "svcenum"
+        assert sr.STAGE_IDS.index("exposure") == sr.STAGE_IDS.index("svcenum") + 1
         assert sr.stage_allowed(spec, _args(), set())[0] is True
         assert sr.stage_allowed(spec, _args(), {"exposure"}) == (False, "skipped")
+
+    def test_takeover_is_appended_active_stage_25_not_opt_in(self):
+        spec = sr.SPEC["takeover"]
+        assert (spec.num, spec.title, spec.tier) == (25, "SUBDOMAIN TAKEOVER", sr.Tier.ACTIVE)
+        assert spec.opt_in_flag is None and spec.parent is None
+        assert sr.STAGE_IDS[-1] == "takeover" and sr.STAGE_IDS[-2] == "exposure"
+        assert sr.stage_allowed(spec, _args(), set())[0] is True
+        assert sr.stage_allowed(spec, _args(), {"takeover"}) == (False, "skipped")
 
     def test_planned_default(self):
         args, skip = _args(), set()

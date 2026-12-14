@@ -60,6 +60,7 @@ class TestLabels:
             "shots": "Screenshots",
             "svc": "Service exposure",
             "exposure": "Exposed source/secrets",
+            "takeover": "Subdomain takeover",
         }
         assert {c.key: c.label for c in categories.CATEGORIES} == expected
 

@@ -144,7 +144,7 @@ func TestSpawnEnvFor(t *testing.T) {
 
 func TestPresetsMatchExistingTUI(t *testing.T) {
 	quick := []string{"subs", "panel", "live", "cf", "origin", "origin_deep", "waf", "dork", "secret", "headers", "cors", "tech"}
-	standard := append(slices.Clone(quick), "nmap", "vuln", "content", "api", "exposure")
+	standard := append(slices.Clone(quick), "nmap", "vuln", "content", "api", "exposure", "takeover")
 	deep := append(slices.Clone(standard), "param", "tls", "nikto", "metis", "headi", "noauth", "shots", "svcenum", "amass", "nmap-full")
 	want := map[string][]string{"quick": quick, "standard": standard, "deep": deep}
 	ps := Presets()

@@ -180,5 +180,12 @@
     "tier": "active",
     "opt_in": false,
     "parent": null
+  },
+  {
+    "id": "takeover",
+    "num": 25,
+    "tier": "active",
+    "opt_in": false,
+    "parent": null
   }
 ]

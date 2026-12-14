@@ -21,7 +21,7 @@ const capError = "3 runs already active — wait or cancel one"
 
 // stageIDs mirrors runner/cli.py STAGE_IDS (pipeline order, same names as --skip).
 var stageIDs = []string{"subs", "panel", "live", "cf", "origin", "nmap", "waf", "dork", "tls", "nikto",
-	"vuln", "content", "api", "param", "secret", "metis", "headers", "cors", "tech", "headi", "noauth", "shots", "svcenum", "exposure"}
+	"vuln", "content", "api", "param", "secret", "metis", "headers", "cors", "tech", "headi", "noauth", "shots", "svcenum", "exposure", "takeover"}
 
 // stageToggle is one row of the Custom list: an engine stage, a sub-step
 // (origin_deep, a --skip token) or a modifier flag (amass, nmap-full, naabu).
@@ -60,6 +60,7 @@ var toggles = []stageToggle{
 	{"shots", "web screenshots · needs chromium or playwright"},
 	{"svcenum", "service enumeration (DNS AXFR, open resolver) · intrusive · needs dig"},
 	{"exposure", "exposed .git/.env/source maps/backups · active"},
+	{"takeover", "subdomain takeover (dangling CNAME / unclaimed service) · active"},
 	{"allow-private", "authorize scanning private/RFC1918 ip/cidr seeds"},
 	{"allow-public", "authorize scanning public ip/cidr seeds"},
 }
