@@ -1,14 +1,34 @@
-"""Exposure stage helpers: reconstruct an exposed ``/.git/`` via optional git-dumper."""
+"""Exposure stage: detect/validate exposed ``/.git``, ``.env``, source maps, backups.
+
+A 200 is never trusted: SPAs answer 200 + index.html for every unknown path, so
+each probe validates the BODY shape (and rejects HTML) before emitting.
+"""
 from __future__ import annotations
 
+import json
+import re
 import shutil
 from pathlib import Path
+from urllib.parse import urljoin
 
-import re
-
-from . import events, utils
+from . import events, evidence, utils
+from .secret_scan import _SCRIPT_SRC_RE, _is_same_origin, _read_live_hosts, scan_text
 
 DUMP_TIMEOUT_S = 300
+
+FETCH_TIMEOUT = 5
+MAX_BODY = 1_000_000          # bytes kept from any probe response
+MAX_REQS_PER_HOST = 20        # per-host request cap
+MAX_MAPS = 5                  # source maps probed per host
+MAX_TREE_FILES = 300          # reconstructed-tree files scanned
+MAX_FILE_BYTES = 256 * 1024   # bytes scanned per reconstructed file
+
+_BACKUPS = ("/backup.zip", "/backup.tar.gz", "/backup.sql", "/db.sql",
+            "/dump.sql", "/site.zip", "/www.zip", "/database.sql")
+_HTML_MARK = re.compile(rb"<!doctype|<html|<head|<body|<script", re.IGNORECASE)
+_HEAD_RE = re.compile(r"(ref: refs/\S+|[0-9a-f]{40})")
+_ENV_LINE = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*\s*=")
+_SQL_MARK = re.compile(rb"^\s*(--|/\*|CREATE |INSERT |DROP |SET )", re.IGNORECASE)
 
 
 def _object_count(tree: Path) -> int:
@@ -59,3 +79,230 @@ def reconstruct_git(base_url: str, dest: Path, max_objects: int = 2000, *,
         shutil.rmtree(dest, ignore_errors=True)
         return None
     return dest
+
+
+# ---- detection ------------------------------------------------------------
+
+def _host_ok(host: str) -> bool:
+    from .stages import _host_allowed, _resolve
+    return _host_allowed(_resolve(host))
+
+
+def _fetch(url: str, proxy: str | None = None):
+    """GET ``url`` -> (status, content_type, body_bytes) or None on any failure.
+
+    Goes through the shared httpclient (which honors the configured proxy);
+    ``proxy`` is accepted for signature symmetry only.
+    """
+    try:
+        from . import httpclient
+        r = httpclient.get(url, timeout=(FETCH_TIMEOUT, FETCH_TIMEOUT),
+                           allow_redirects=False)
+        return r.status_code, r.headers.get("Content-Type", ""), (r.content or b"")[:MAX_BODY]
+    except (events.RunCancelled, events.StageSkipped):
+        raise
+    except Exception:  # noqa: BLE001 - dead target never raises
+        return None
+
+
+def _is_html(ctype: str, body: bytes) -> bool:
+    return "html" in (ctype or "").lower() or bool(_HTML_MARK.search(body[:2048]))
+
+
+def _text(body: bytes) -> str:
+    return body.decode("utf-8", errors="replace")
+
+
+def _valid_git_head(ctype, body) -> bool:
+    if _is_html(ctype, body) or len(body) > 512:
+        return False
+    return bool(_HEAD_RE.fullmatch(_text(body).strip()))
+
+
+def _valid_git_config(ctype, body) -> bool:
+    return (not _is_html(ctype, body)
+            and bool(re.search(r"^\s*\[core\]", _text(body), re.MULTILINE)))
+
+
+def _valid_env(ctype, body) -> bool:
+    if _is_html(ctype, body) or b"\0" in body[:1024]:
+        return False
+    lines = [ln.strip() for ln in _text(body).splitlines()]
+    lines = [ln for ln in lines if ln and not ln.startswith("#")]
+    if not lines:
+        return False
+    good = sum(1 for ln in lines if _ENV_LINE.match(ln))
+    return good >= 1 and good * 2 >= len(lines)
+
+
+def _valid_sourcemap(ctype, body) -> bool:
+    if _is_html(ctype, body):
+        return False
+    try:
+        d = json.loads(_text(body))
+    except ValueError:
+        return False
+    return (isinstance(d, dict) and "version" in d and "mappings" in d
+            and isinstance(d.get("sources"), list))
+
+
+def _valid_backup(path: str, ctype, body) -> bool:
+    if _is_html(ctype, body) or len(body) < 4:
+        return False
+    if path.endswith(".zip"):
+        return body.startswith(b"PK\x03\x04")
+    if path.endswith((".tar.gz", ".tgz")):
+        return body.startswith(b"\x1f\x8b")
+    if path.endswith(".sql"):
+        return bool(_SQL_MARK.match(body[:512]))
+    return False
+
+
+def _scan_tree(root: Path, source: str) -> list[dict]:
+    """scan_text a reconstructed tree, bounded by file count and bytes/file."""
+    found: list[dict] = []
+    seen: set[str] = set()
+    n = 0
+    for p in sorted(Path(root).rglob("*")):
+        if n >= MAX_TREE_FILES:
+            break
+        try:
+            if not p.is_file() or p.is_symlink():
+                continue
+            rel = p.relative_to(root).parts
+            if len(rel) > 1 and rel[0] == ".git" and rel[1] == "objects":
+                continue  # compressed blobs: not scannable as text
+            with open(p, "rb") as fh:
+                data = fh.read(MAX_FILE_BYTES)
+        except OSError:
+            continue
+        n += 1
+        for f in scan_text(data.decode("utf-8", errors="replace"), source):
+            if f["name"] not in seen:
+                seen.add(f["name"])
+                found.append(f)
+    return found
+
+
+def _emit(host, template, name, url, severity, out):
+    f = {"severity": severity, "template": template, "name": name,
+         "url": url, "host": host}
+    out.append(f)
+    evidence.attach(f, url)
+    return f
+
+
+def _add_secrets(host, found, url, out):
+    for sf in found:
+        sf["host"] = host
+        out.append(sf)
+        evidence.attach(sf, url)
+
+
+def _scan_host(host: str, proxy, scratch: Path) -> list[dict]:
+    out: list[dict] = []
+    budget = [MAX_REQS_PER_HOST]
+
+    def get(url):
+        if budget[0] <= 0:
+            return None
+        budget[0] -= 1
+        r = _fetch(url, proxy)
+        return r if r and r[0] == 200 else None
+
+    base = home = None
+    for scheme in ("https", "http"):
+        budget[0] -= 1
+        home = _fetch(f"{scheme}://{host}/", proxy)
+        if home is not None:
+            base = f"{scheme}://{host}"
+            break
+    if base is None:
+        return out
+    home_html = _text(home[2]) if home[0] == 200 and _is_html(home[1], home[2]) else ""
+
+    # .git
+    head = get(base + "/.git/HEAD")
+    cfg = None
+    git_ok = bool(head and _valid_git_head(head[1], head[2]))
+    if not git_ok:
+        cfg = get(base + "/.git/config")
+        git_ok = bool(cfg and _valid_git_config(cfg[1], cfg[2]))
+    if git_ok:
+        git_url = base + "/.git/"
+        secrets: list[dict] = []
+        tree = reconstruct_git(git_url, scratch / re.sub(r"[^A-Za-z0-9._-]", "_", host),
+                               proxy=proxy)
+        if tree is not None:
+            try:
+                secrets = _scan_tree(tree, git_url)
+            finally:
+                shutil.rmtree(tree, ignore_errors=True)
+            sev = "critical" if secrets else "medium"
+            name = "Exposed .git repository (reconstructed)"
+        else:
+            sev, name = "low", "Exposed .git repository (detected, not reconstructed)"
+        _emit(host, "exposure:git", name, git_url + "HEAD", sev, out)
+        _add_secrets(host, secrets, git_url, out)
+
+    # .env
+    env = get(base + "/.env")
+    if env and _valid_env(env[1], env[2]):
+        secrets = scan_text(_text(env[2]), base + "/.env")
+        _emit(host, "exposure:env", "Exposed .env file", base + "/.env",
+              "high" if secrets else "medium", out)
+        _add_secrets(host, secrets, base + "/.env", out)
+
+    # source maps referenced by same-origin scripts
+    maps = 0
+    seen: set[str] = set()
+    for src in _SCRIPT_SRC_RE.findall(home_html):
+        if maps >= MAX_MAPS or budget[0] <= 0:
+            break
+        if not _is_same_origin(src, host):
+            continue
+        url = urljoin(base + "/", src).split("?", 1)[0] + ".map"
+        if url in seen:
+            continue
+        seen.add(url)
+        maps += 1
+        r = get(url)
+        if r and _valid_sourcemap(r[1], r[2]):
+            secrets = scan_text(_text(r[2]), url)
+            _emit(host, "exposure:sourcemap", "Exposed JavaScript source map", url,
+                  "high" if secrets else "low", out)
+            _add_secrets(host, secrets, url, out)
+
+    # backups
+    for path in _BACKUPS:
+        r = get(base + path)
+        if r and _valid_backup(path, r[1], r[2]):
+            _emit(host, "exposure:backup", f"Exposed backup file ({path})",
+                  base + path, "medium", out)
+    return out
+
+
+def exposure_scan(target: str, outdir: Path, proxy=None) -> list[dict]:
+    """Probe each live host for exposed sensitive files; emit only validated hits."""
+    utils.log("exposure scan (.git/.env/source maps/backups)")
+    live = Path(outdir) / "live_hosts.txt"
+    if not live.exists():
+        utils.warn(f"{live} missing - skipping exposure scan")
+        return []
+    hosts = [h for h in _read_live_hosts(live) if _host_ok(h)]
+    scratch = Path(outdir) / "exposure_tmp"
+    findings: list[dict] = []
+    stage = events.current_stage() or "exposure"
+    try:
+        for i, host in enumerate(hosts):
+            try:
+                findings.extend(_scan_host(host, proxy, scratch))
+            except (events.RunCancelled, events.StageSkipped):
+                raise
+            except Exception as e:  # noqa: BLE001 - one bad host never kills the stage
+                utils.warn(f"exposure: {host}: {e}")
+            events.progress(stage, i + 1, len(hosts))
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    utils.log(f"exposure scan: {len(findings)} finding(s) across {len(hosts)} host(s)")
+    return findings
