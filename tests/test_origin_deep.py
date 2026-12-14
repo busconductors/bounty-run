@@ -6,6 +6,7 @@ Hermetic — no network, no external tools, no DNS. Run with stdlib unittest:
     # or directly:
     python3 tests/test_origin_deep.py -v
 """
+import inspect
 import ipaddress
 import json
 import re
@@ -362,76 +363,95 @@ class CertshCandidatesTests(unittest.TestCase):
              mock.patch.object(utils, "run", side_effect=run):
             self.assertEqual(origin_deep.dns_record_leak_candidates("example.com", self.outdir), {})
 
+    def test_dns_leak_skipped_under_proxy_never_runs_dig(self):
+        with mock.patch.object(utils, "have", return_value=True), \
+             mock.patch.object(utils, "run") as run:
+            self.assertEqual(origin_deep.dns_record_leak_candidates(
+                "example.com", self.outdir, proxy="http://u:pw@h:8080"), {})
+        run.assert_not_called()
+
 
 class FanOutTests(unittest.TestCase):
     """origin_deep fans out to every generator, CDN-filters, one classify call."""
+
+    CT = {"5.5.5.5": ["crtsh:a.example.com"]}
+    DNS = {"5.5.5.5": ["mx:mail.example.com"], "6.6.6.6": ["spf:ip4:6.6.6.6"]}
+    PDNS = {"7.7.7.7": ["pdns:virustotal"]}
+    KJ = {"8.8.4.4": ["sni:x.example.com"]}
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.outdir = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
-
-    def _patched(self, extra_env=None):
+        self.have = mock.patch.object(utils, "have", return_value=False)  # no cdncheck
+        self.have.start()
+        self.addCleanup(self.have.stop)
+        self.m = {}
         pd = origin_deep.passive_dns
-        ps = [
-            mock.patch.object(origin_deep, "certsh_candidates",
-                              return_value={"5.5.5.5": ["crtsh:a.example.com"]}),
-            mock.patch.object(origin_deep, "dns_record_leak_candidates",
-                              return_value={"5.5.5.5": ["mx:mail.example.com"],
-                                            "6.6.6.6": ["spf:ip4:6.6.6.6"]}),
-            mock.patch.object(pd, "passive_dns_candidates",
-                              return_value={"7.7.7.7": ["pdns:virustotal"]}),
-            mock.patch.object(pd, "kaeferjaeger_candidates",
-                              return_value={"8.8.4.4": ["sni:x.example.com"]}),
-            mock.patch.object(stages, "classify_candidates", return_value=[]),
-            mock.patch.object(stages, "write_origin_file"),
-            mock.patch.object(stages, "log_origin_rows"),
-        ]
-        return ps
+        for name, obj, attr, rv in (
+                ("ct", origin_deep, "certsh_candidates", self.CT),
+                ("dns", origin_deep, "dns_record_leak_candidates", self.DNS),
+                ("pdns", pd, "passive_dns_candidates", self.PDNS),
+                ("kj", pd, "kaeferjaeger_candidates", self.KJ),
+                ("classify", stages, "classify_candidates", []),
+                ("write", stages, "write_origin_file", None),
+                ("logrows", stages, "log_origin_rows", None)):
+            p = mock.patch.object(obj, attr, return_value=rv)
+            self.m[name] = p.start()
+            self.addCleanup(p.stop)
+
+    def _run(self, **kw):
+        return origin_deep.origin_deep("example.com", self.outdir, {}, **kw)
 
     def test_fanout_merges_into_single_classify_call(self):
-        ps = self._patched()
-        mocks = [p.start() for p in ps]
-        for p in ps:
-            self.addCleanup(p.stop)
-        with mock.patch.object(utils, "have", return_value=False):  # no cdncheck
-            origin_deep.origin_deep("example.com", self.outdir, {})
-        classify = mocks[4]
-        self.assertEqual(classify.call_count, 1)
-        got = classify.call_args.args[1]
-        self.assertEqual(got, {
+        self._run()
+        self.assertEqual(self.m["classify"].call_count, 1)
+        self.assertEqual(self.m["classify"].call_args.args[1], {
             "5.5.5.5": ["a.example.com", "mx:mail.example.com"],
             "6.6.6.6": ["spf:ip4:6.6.6.6"],
             "7.7.7.7": ["pdns:virustotal"],
             "8.8.4.4": ["sni:x.example.com"],
         })
 
-    def test_kaeferjaeger_cached_only_by_default_and_keys_from_env(self):
-        ps = self._patched()
-        mocks = [p.start() for p in ps]
-        for p in ps:
-            self.addCleanup(p.stop)
+    def test_kaeferjaeger_cached_only_by_default(self):
+        self._run()
+        self.assertIs(self.m["kj"].call_args.kwargs["refresh"], False)
+        self.assertIs(inspect.signature(origin_deep.origin_deep)
+                      .parameters["kj_refresh"].default, False)
+
+    def test_kaeferjaeger_refresh_opt_in(self):
+        self._run(kj_refresh=True)
+        self.assertIs(self.m["kj"].call_args.kwargs["refresh"], True)
+
+    def test_keys_from_env(self):
         env = {"VIRUSTOTAL_API_KEY": "vt-secret", "SECURITYTRAILS_API_KEY": ""}
-        with mock.patch.dict("os.environ", env), \
-             mock.patch.object(utils, "have", return_value=False):
-            origin_deep.origin_deep("example.com", self.outdir, {})
-        self.assertIs(mocks[3].call_args.kwargs["refresh"], False)
-        self.assertEqual(mocks[2].call_args.kwargs["keys"], {"virustotal": "vt-secret"})
-        with mock.patch.object(utils, "have", return_value=False):
-            origin_deep.origin_deep("example.com", self.outdir, {}, kj_refresh=True)
-        self.assertIs(mocks[3].call_args.kwargs["refresh"], True)
+        with mock.patch.dict("os.environ", env):
+            self._run()
+        self.assertEqual(self.m["pdns"].call_args.kwargs["keys"], {"virustotal": "vt-secret"})
+
+    def test_ct_down_other_generators_still_classified_once(self):
+        self.m["ct"].return_value = {}
+        self.m["pdns"].return_value = {}
+        self.m["kj"].return_value = {}
+        self._run()
+        self.assertEqual(self.m["classify"].call_count, 1)
+        self.assertEqual(self.m["classify"].call_args.args[1], {
+            "5.5.5.5": ["mx:mail.example.com"], "6.6.6.6": ["spf:ip4:6.6.6.6"]})
+
+    def test_all_generators_empty_returns_empty_no_classify(self):
+        for k in ("ct", "dns", "pdns", "kj"):
+            self.m[k].return_value = {}
+        self.assertEqual(self._run(), [])
+        self.m["classify"].assert_not_called()
 
     def test_cdn_edge_dropped_before_classify(self):
-        ps = self._patched()
-        mocks = [p.start() for p in ps]
-        for p in ps:
-            self.addCleanup(p.stop)
         with mock.patch.object(utils, "have", return_value=True), \
              mock.patch.object(utils, "run",
                                return_value="7.7.7.7 [waf] [cloudflare]\n5.5.5.5\n"):
-            origin_deep.origin_deep("example.com", self.outdir, {})
-        self.assertNotIn("7.7.7.7", mocks[4].call_args.args[1])
-        self.assertIn("5.5.5.5", mocks[4].call_args.args[1])
+            self._run()
+        got = self.m["classify"].call_args.args[1]
+        self.assertNotIn("7.7.7.7", got)
+        self.assertIn("5.5.5.5", got)
 
     def test_cdncheck_filter_drops_cdn_keeps_others_argv_list(self):
         cands = {"104.16.0.1": ["a"], "5.6.7.8": ["b"]}
@@ -447,8 +467,7 @@ class FanOutTests(unittest.TestCase):
 
     def test_cdncheck_absent_is_identity(self):
         cands = {"104.16.0.1": ["a"]}
-        with mock.patch.object(utils, "have", return_value=False), \
-             mock.patch.object(utils, "run") as run:
+        with mock.patch.object(utils, "run") as run:
             self.assertEqual(origin_deep.cdncheck_filter(cands), cands)
         run.assert_not_called()
 
@@ -457,6 +476,30 @@ class FanOutTests(unittest.TestCase):
         with mock.patch.object(utils, "have", return_value=True), \
              mock.patch.object(utils, "run", side_effect=RuntimeError("boom")):
             self.assertEqual(origin_deep.cdncheck_filter(cands), cands)
+
+    def test_cdncheck_malformed_output_is_identity(self):
+        cands = {"104.16.0.1": ["a"], "5.6.7.8": ["b"]}
+        for junk in ("", "garbage\n\x00\xff [cdn]", "[cdn] [waf]\n   \nnot-an-ip [cdn]"):
+            with mock.patch.object(utils, "have", return_value=True), \
+                 mock.patch.object(utils, "run", return_value=junk):
+                self.assertEqual(origin_deep.cdncheck_filter(cands), cands)
+
+    def test_cdncheck_batches_over_limit_merge_results(self):
+        n = origin_deep._CDNCHECK_BATCH * 2 + 5
+        ips = [f"20.{i // 250}.{i % 250}.1" for i in range(n)]
+        cands = {ip: ["h"] for ip in ips}
+        edge = {ips[0], ips[origin_deep._CDNCHECK_BATCH + 3], ips[-1]}
+
+        def fake(argv, **kw):
+            batch = argv[argv.index("-i") + 1].split(",")
+            self.assertLessEqual(len(batch), origin_deep._CDNCHECK_BATCH)
+            return "\n".join(f"{ip} [cdn] [x]" if ip in edge else ip for ip in batch)
+
+        with mock.patch.object(utils, "have", return_value=True), \
+             mock.patch.object(utils, "run", side_effect=fake) as run:
+            out = origin_deep.cdncheck_filter(cands)
+        self.assertEqual(run.call_count, 3)
+        self.assertEqual(set(out), set(ips) - edge)
 
 
 if __name__ == "__main__":

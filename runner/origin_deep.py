@@ -250,6 +250,10 @@ def dns_record_leak_candidates(target: str, outdir: Path, proxy=None) -> dict[st
     every lookup fails. ``proxy`` is unused: dig cannot tunnel via HTTP proxy.
     """
     tgt = target.strip().lower()
+    if proxy is not None:
+        utils.log("  skipping DNS-record leak candidates under proxy - dig cannot "
+                  "tunnel and would leak the origin IP to the target's nameservers")
+        return {}
     try:
         if not utils.have("dig"):
             utils.warn("  dig not found — skipping DNS-record leak candidates")
