@@ -367,7 +367,10 @@ def test_origin_deep_verification_skipped_under_proxy(tmp_path):
          mock.patch.object(stages, "_canonical_name", side_effect=lambda h: h), \
          mock.patch.object(utils, "log"), mock.patch.object(utils, "warn"):
         rows = origin_deep.origin_deep("example.com", tmp_path, {}, proxy=HTTP)
-    assert len(seen) == 1 and "--proxy http://u:pw@h:8080" in shlex.join(seen[0])
+    # dig (raw DNS) cannot use the proxy; every HTTP fetch (curl) must carry it.
+    curls = [c for c in seen if c[0] == "curl"]
+    assert curls and all("--proxy http://u:pw@h:8080" in shlex.join(c) for c in curls)
+    assert any("crt.sh" in shlex.join(c) for c in curls)
     assert rows[0]["status"] == stages.UNVERIFIED_PROXY
 
 

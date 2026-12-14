@@ -17,11 +17,12 @@ Run these by hand when CT logs alone do not surface the origin.
 """
 import ipaddress
 import json
+import os
 import re
 import time
 from pathlib import Path
 
-from . import ipintel, stages, utils
+from . import ipintel, passive_dns, stages, utils
 from . import proxy as proxymod
 
 _RETRY_ATTEMPTS = 2        # live crt.sh tries before failing over
@@ -286,19 +287,81 @@ def _merge_candidates(*dicts: dict[str, list[str]]) -> dict[str, list[str]]:
     return out
 
 
-def origin_deep(target: str, outdir: Path, cf_result: dict, proxy=None) -> list[dict]:
-    """Discover non-Cloudflare origin IPs for ``target`` via CT-log SAN history.
+_CDNCHECK_TIMEOUT = 60
+_CDNCHECK_BATCH = 200
+_CDN_TAGS = ("[cdn]", "[waf]")
+
+
+def cdncheck_filter(candidates: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Drop IPs that projectdiscovery ``cdncheck`` says are CDN/WAF edges.
+
+    Optional tool: when ``cdncheck`` is absent (or errors / prints nothing
+    parseable) the input is returned unchanged. Argv list, no shell. Cloud-only
+    ("[cloud]") hits are kept - a cloud-hosted origin is still an origin.
+    """
+    if not candidates or not utils.have("cdncheck"):
+        return candidates
+    ips = sorted(candidates)
+    edges: set[str] = set()
+    try:
+        for i in range(0, len(ips), _CDNCHECK_BATCH):
+            batch = ips[i:i + _CDNCHECK_BATCH]
+            out = utils.run(["cdncheck", "-i", ",".join(batch), "-silent", "-nc", "-duc"],
+                            timeout=_CDNCHECK_TIMEOUT)
+            for ln in (out or "").splitlines():
+                parts = ln.split()
+                if parts and parts[0] in candidates and any(t in ln.lower() for t in _CDN_TAGS):
+                    edges.add(parts[0])
+    except Exception as e:  # noqa: BLE001 - optional tool; never abort the run
+        utils.warn(f"  cdncheck failed ({e}) - skipping CDN pre-filter")
+        return candidates
+    if edges:
+        utils.log(f"  cdncheck dropped {len(edges)} CDN/WAF edge IP(s)")
+    return {ip: h for ip, h in candidates.items() if ip not in edges}
+
+
+def _provider_keys() -> dict[str, str]:
+    """Passive-DNS provider keys from the environment (values never logged)."""
+    keys = {}
+    for name, var in (("virustotal", "VIRUSTOTAL_API_KEY"),
+                      ("securitytrails", "SECURITYTRAILS_API_KEY")):
+        v = os.environ.get(var, "").strip()
+        if v:
+            keys[name] = v
+    return keys
+
+
+def origin_deep(target: str, outdir: Path, cf_result: dict, proxy=None,
+                kj_refresh: bool = False) -> list[dict]:
+    """Discover non-Cloudflare origin IPs for ``target`` via a candidate fan-out.
+
+    Sources: CT logs, DNS-record leaks, passive/historical DNS and the
+    kaeferjaeger SNI dataset. They are merged, CDN-edge filtered
+    (:func:`cdncheck_filter`) and graded by ONE :func:`stages.classify_candidates`
+    call - the classifier is the gate; only CONFIRMED rows reach scan scope.
+
+    ``kj_refresh`` (default False) is the opt-in seam for downloading the large
+    kaeferjaeger dataset; by default it is read cached-only so a scan never blocks.
 
     Returns ``list[{"ip", "sources", "status", "remote_ip", "tier", "reason",
-    ...}]`` — the same shape as :func:`stages.origin_hunt`, so ``cli.py`` can
+    ...}]`` - the same shape as :func:`stages.origin_hunt`, so ``cli.py`` can
     merge the two lists.
     """
-    utils.log(f"deep origin discovery via CT logs ({target})")
-    cands = certsh_candidates(target, outdir, proxy)
-    if not cands:
+    utils.log(f"deep origin discovery: CT logs, DNS records, passive DNS, SNI ({target})")
+    merged = _merge_candidates(
+        certsh_candidates(target, outdir, proxy),
+        dns_record_leak_candidates(target, outdir, proxy),
+        passive_dns.passive_dns_candidates(target, outdir, proxy, keys=_provider_keys()),
+        passive_dns.kaeferjaeger_candidates(target, outdir, proxy, refresh=kj_refresh),
+    )
+    merged = cdncheck_filter(merged)
+    if not merged:
         return []
-    # classify_candidates / the artifact want bare subdomain sources.
-    candidates = {ip: [h.split(":", 1)[-1] for h in hints] for ip, hints in cands.items()}
+    # CT hints carry a "crtsh:"/"certspotter:" prefix; the artifact wants the bare
+    # subdomain there. Other hints (mx:, spf:, label:, pdns:, sni:) keep provenance.
+    candidates = {ip: [h.split(":", 1)[1] if h.startswith(("crtsh:", "certspotter:")) else h
+                       for h in hints]
+                  for ip, hints in merged.items()}
 
     # Grade each candidate (shared ranges, metadata, active verification).
     rows = stages.classify_candidates(target, candidates, proxy)

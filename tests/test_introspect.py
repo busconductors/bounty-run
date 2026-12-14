@@ -373,3 +373,9 @@ def test_probe_known_dirs_ignores_exe_on_linux(tmp_path, monkeypatch):
     exe.chmod(0o755)
     monkeypatch.setattr(introspect.sys, "platform", "linux")
     assert introspect.probe_known_dirs("subfinder", [str(tmp_path)]) is None
+
+
+def test_cdncheck_toolspec_optional_go():
+    spec = next(t for t in introspect.TOOLS if t.name == "cdncheck")
+    assert spec.optional and spec.required_by == ("origin_deep",)
+    assert spec.install_methods == (("go", "github.com/projectdiscovery/cdncheck/cmd/cdncheck@latest"),)
