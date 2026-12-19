@@ -18,9 +18,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import ipintel
+from . import ipintel, utils
 from . import proxy as proxymod
-from . import utils
 
 _CURL = ["curl", "-sS", "-g", "--connect-timeout", "10", "--max-time", "30"]
 _DD_URL = "https://dnsdumpster.com/"
@@ -54,7 +53,8 @@ def _fetch(url: str, proxy, header: str | None = None, text: bool = False):
         if header:
             fd, cfg = tempfile.mkstemp(prefix="pdns-", suffix=".cfg")
             with os.fdopen(fd, "w") as fh:  # mkstemp creates the file 0600
-                fh.write('header = "%s"\n' % header.replace("\\", "\\\\").replace('"', '\\"'))
+                safe = header.replace("\\", "\\\\").replace('"', '\\"')
+                fh.write(f'header = "{safe}"\n')
             args += ["-K", cfg]
         body = utils.run([*args, url], timeout=40, **proxymod.run_kw(proxy))
     finally:
@@ -199,7 +199,7 @@ def _kj_download(url: str, dest: Path, proxy) -> None:
 
 def _kj_grep(path: Path, tgt: str, out: dict) -> None:
     dot = "." + tgt
-    with open(path, "r", errors="replace") as fh:
+    with open(path, errors="replace") as fh:
         for line in fh:
             if tgt not in line.lower():  # cheap pre-filter; files are huge
                 continue
@@ -230,7 +230,8 @@ def kaeferjaeger_candidates(target: str, outdir: Path, proxy=None,
 
     Refreshes stale/missing provider files best-effort; a stale copy is still
     used when the refresh fails (and a failure is remembered for
-    ``_KJ_FAIL_RETRY``). ``refresh=False`` is cached-only: nothing is downloaded. Never raises; ``{}`` when offline with no cache.
+    ``_KJ_FAIL_RETRY``). ``refresh=False`` is cached-only: nothing is
+    downloaded. Never raises; ``{}`` when offline with no cache.
     """
     tgt = (target or "").strip().lower().rstrip(".")
     if not tgt:

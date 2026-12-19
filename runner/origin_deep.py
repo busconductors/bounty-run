@@ -247,7 +247,8 @@ def dns_record_leak_candidates(target: str, outdir: Path, proxy=None) -> dict[st
     MX host A records (``mx:<host>``), SPF ``ip4:`` / bounded ``include:`` chain
     IPs (``spf:<mechanism>``) and direct-connect labels (``label:<name>``).
     Returns ``{ip: [hint]}``; ``{}`` (never an exception) when dig is missing or
-    every lookup fails. Under a ``proxy`` it SKIPS (returns {}): dig cannot tunnel an HTTP proxy and an unproxied dig would leak the real IP.
+    every lookup fails. Under a ``proxy`` it SKIPS (returns {}): dig cannot
+    tunnel an HTTP proxy, and an unproxied dig would leak the real IP.
     """
     tgt = target.strip().lower()
     if proxy is not None:

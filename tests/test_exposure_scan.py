@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from runner import exposure_scan, introspect
@@ -105,6 +106,7 @@ def test_reconstruct_git_no_sha_cleans_up(tmp_path, monkeypatch):
 
 def test_reconstruct_git_cancel_propagates_and_cleans(tmp_path, monkeypatch):
     import pytest
+
     from runner import events
     monkeypatch.setattr(exposure_scan.utils, "have", _fake_have({"git", "git-dumper"}))
 
@@ -126,8 +128,6 @@ def test_reconstruct_git_rejects_non_http_url(tmp_path, monkeypatch):
 
 
 # ---- Task 8: detect / validate / emit ------------------------------------
-
-import json
 
 HTML = b"<!doctype html><html><head></head><body><div id=app></div></body></html>"
 AWS = "AKIA" + "ABCDEFGHIJKLMNOP"  # 16 chars
